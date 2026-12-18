@@ -1,148 +1,155 @@
-![Splitflap-quote](assets/hero.png)
+<p align="center">
+  <img src="assets/hero.png" width="880" alt="Splitflap-quote：把行情钉在桌面角落，价格像机场登机牌一样翻">
+</p>
 
-把行情钉在 Windows 桌面角落的小窗。价格用**机场登机牌翻牌**的方式显示，拖到屏幕上边自动收成一块迷你登机牌，往下拖进系统托盘。
+<h1 align="center">Splitflap-quote</h1>
 
-不打开手机证券 App、不切浏览器标签，眼睛扫一眼就有数。
+<p align="center">
+  <em>把行情钉在 Windows 桌面角落的小窗。</em>
+</p>
+
+<p align="center">
+  <img src="https://img.shields.io/github/stars/Tuus-Ai/Splitflap-quote?style=flat-square&color=111111&label=stars" alt="Stars">
+  <img src="https://img.shields.io/github/v/release/Tuus-Ai/Splitflap-quote?style=flat-square&color=111111&label=release" alt="Release">
+  <img src="https://img.shields.io/badge/platform-Windows-111111?style=flat-square" alt="Windows">
+  <img src="https://img.shields.io/badge/license-MIT-111111?style=flat-square" alt="MIT license">
+</p>
 
 > **本工具只展示行情，不提供任何投资建议。** 数据来自公开接口，可能有延迟，请以交易所和券商的正式数据为准。
 
 ---
 
-## 截图
-
-| 纳斯达克指数（美股 · POINT） | 贵州茅台（沪市 · CNY） |
-|---|---|
-| ![纳斯达克](assets/shot-nasdaq.png) | ![沪市](assets/shot-sh.png) |
-
-| 平安银行（深市 · CNY） | 小米集团（港股 · HKD） |
-|---|---|
-| ![深市](assets/shot-sz.png) | ![港股](assets/shot-hk.png) |
-
-### 提交活跃度
-
-![提交活跃度](assets/heatmap.png)
-
-> 热力图由 `tools/make_readme_assets.py` 读取真实 `git log` 生成，每次提交后由 GitHub Action 自动更新。
-
----
-
-## 目录
-
-- [特性](#特性)
-- [快速开始](#快速开始)
-- [使用说明](#使用说明)
-- [数据源](#数据源)
-- [从源码构建](#从源码构建)
-- [已知限制](#已知限制)
-- [开发说明](#开发说明)
-- [许可证](#许可证)
-
----
-
-## 特性
-
-**登机牌式翻牌价格**
-价格不是普通数字，是一格一格翻的翻页牌（split-flap）——每个数字占一格，中间一道横缝，像机场的登机牌。涨跌用红绿表示，小数位用弱一档的同色系区分精度。
-
-**一个 exe，双击就跑**
-PyInstaller 单文件打包，不需要装 Python，不写注册表。31MB 左右。
-
-**换股**
-顶栏直接输入，名称和代码都认（`平安` / `601933` / `sz000001`），边敲边出候选，名称靠左、代码靠右。回车立刻切。
-
-**五种周期**
-分时 / 5日 / 日K / 周K / 月K。日K 及以上叠加 MA 5 / 20 / 60 三条均线（蓝 / 橘黄 / 紫）。滚轮缩放 K 线根数，20 ~ 300 根。
-
-**十字线**
-鼠标划过图表出十字线 + 气泡，显示那一刻的时间和价格。底部常驻当天最高 / 最低。
-
-**自选**
-单击切换、右键增删。切过的标的会缓存，秒切不重新拉。
-
-**贴边收成登机牌**
-- 拖到**屏幕上边** → 收成一块迷你登机牌（与展开版同宽，只是下面收起来），沿顶边可滑动，点一下展开
-- 拖到**屏幕下边** → 最小化到系统托盘，托盘图标悬浮显示「名称 价格 涨跌幅」
-- **点击屏幕其他位置** → 也最小化到托盘（v1.2 新增）。看一眼就走，不占桌面
-- 左右边不吸附，窗口停在松手位置
-
-**亮 / 暗主题**
-右键菜单切换，自选、搜索、托盘都跟着走。
-
-**多市场**
-A股 / 港股 / 美股，个股、ETF、指数都支持。价格单位自动标注：指数 `POINT`、A股 `CNY`、港股 `HKD`、美股 `USD`。
-
----
-
 ## 快速开始
 
-### 方式一：下载 exe（推荐）
+去 [Releases](https://github.com/Tuus-Ai/Splitflap-quote/releases) 下载最新的 exe，双击运行。不需要装 Python。
 
-去 [Releases](https://github.com/Tuus-Ai/Splitflap-quote/releases) 下载最新的 `Splitflap-quoteV1.21.exe`，双击运行。
-
-**首次运行会弹 SmartScreen「未知发布者」** —— 这个 exe 没有做代码签名（个人项目，签名证书约 ¥500+/年）。点 **更多信息 → 仍要运行** 即可。
-
-### 方式二：从源码运行
-
-需要 Windows + Python。**开发和测试环境是 Python 3.13**；代码没用 3.10+ 的专属语法，理论上 3.10+ 都能跑，但没在更低版本上验证过。
-
-```bash
-pip install -r requirements.txt
-python quote_widget.py
-```
-
-可选参数：
-
-```bash
-python quote_widget.py --symbol sh600519        # 启动时显示的标的
-python quote_widget.py --watchlist sh000001,sz399001,hk00700
-python quote_widget.py --debug                  # 打印渲染诊断信息
-python quote_widget.py --dump-render out.png    # 只渲染一张卡片后退出（自检用）
-```
+> **首次运行会弹 SmartScreen「未知发布者」** —— exe 未做代码签名（个人项目），点 **更多信息 → 仍要运行** 即可。
 
 ---
 
-## 使用说明
+## 登机牌式翻牌价格
 
-### 基本操作
+<p align="center">
+  <img src="assets/hero.png" width="880" alt="价格不是普通数字，是一格一格翻的翻页牌：每个数字占一格，中间一道横缝，像机场的登机牌">
+</p>
 
-| 操作 | 效果 |
-|---|---|
-| **拖动**卡片任意位置 | 移动窗口 |
-| **双击**顶栏搜索框 | 进入换股输入 |
-| 输入后 **回车** | 切换标的 |
-| 输入时 **↑ / ↓** | 在候选列表里上下选 |
-| **Esc** | 收起输入框 |
-| **单击**周期按钮 | 切换 分时 / 5日 / 日K / 周K / 月K |
-| **鼠标划过**图表 | 十字线 + 时间价格气泡 |
-| **滚轮**（K 线周期） | 缩放 K 线根数（20 ~ 300） |
-| **滚轮**（自选区） | 翻页自选列表 |
-| **单击**自选行 | 切换到该标的 |
-| **右键**卡片 | 菜单 |
+价格不是普通数字，是一格一格翻的翻页牌（split-flap）—— 每个数字占一格，中间一道横缝，像机场的登机牌。
 
-### 右键菜单
+红涨绿跌。小数位用弱一档的同色系区分，一眼看出价格精度到哪一位。
 
-- 切换亮色 / 暗色
-- 把当前股票加入自选
-- 把当前股票移出自选
-- 最小化到托盘
-- 退出
+价格单位自动标注：指数 `POINT`、A股 `CNY`、港股 `HKD`、美股 `USD`。
 
-### 贴边与托盘
+---
 
-- **拖到屏幕上边松手** → 收成迷你登机牌，钉在顶边。可以沿顶边横向拖动，点一下展开回完整卡片。
-- **拖到屏幕下边松手** → 进系统托盘。托盘图标上悬浮鼠标，显示「名称 价格 涨跌幅」。双击托盘图标恢复。
-- **重复双击 exe** 不会开出多个窗口 —— 单实例，第二次启动会把已有窗口唤回前台。
+## 完整卡片
 
-### 标的代码格式
+<p align="center">
+  <img src="assets/card-dark.png" width="420" alt="展开态完整卡片：顶栏搜索、名称代码、翻牌价格、涨跌幅、昨收今开最高最低、周期切换、分时图、自选列表">
+</p>
+
+一个窗口看完一只标的：名称、代码、状态（`LIVE` / `BREAK` / `CLOSED` / `PRE` / `AH`）、翻牌价格、涨跌幅、昨收 / 今开 / 最高 / 最低、周期切换、走势图、自选列表。
+
+### 亮色主题
+
+<p align="center">
+  <img src="assets/card-light.png" width="420" alt="亮色主题：右键菜单一键切换，自选、搜索、托盘都跟着走">
+</p>
+
+右键菜单切换亮 / 暗。深色护眼，浅色投屏。
+
+---
+
+## 搜索换股
+
+<p align="center">
+  <img src="assets/search.png" width="420" alt="顶栏输入框敲「平安」就出平安银行，敲「600519」也行；下拉候选名称靠左、代码靠右">
+</p>
+
+双击顶栏搜索框进入输入。名称和代码都认 —— `平安` / `601933` / `sz000001` 都能敲。
+
+边敲边出候选，名称靠左、代码靠右。**↑ / ↓** 选，**回车** 切换，**Esc** 收起。提交后输入框自动清空，接着输下一只。
+
+---
+
+## 五种周期 + 均线
+
+<p align="center">
+  <img src="assets/periods.png" width="880" alt="左：分时图；右：日K 叠加 MA 5/20/60 三条均线（蓝 / 橘黄 / 紫）">
+</p>
+
+分时 / 5日 / 日K / 周K / 月K。日K 及以上叠加 **MA 5 / 20 / 60** 三条均线（蓝 / 橘黄 / 紫），左上角有图例。
+
+**滚轮缩放 K 线根数**，20 ~ 300 根。切到哪个周期，下次打开还停在哪儿。
+
+---
+
+## 十字线
+
+<p align="center">
+  <img src="assets/crosshair.png" width="420" alt="鼠标划过图表出十字线 + 气泡，显示那一刻的时间和价格">
+</p>
+
+鼠标划过图表，十字线跟着走，气泡给出那一刻的时间和价格。从开盘到收盘都有。
+
+底部常驻当天最高 / 最低，振幅不用算。
+
+---
+
+## 贴边收成迷你登机牌
+
+<p align="center">
+  <img src="assets/capsule.png" width="880" alt="拖到屏幕上边松手，收成一块迷你登机牌，与展开版同宽，只是下面收起来">
+</p>
+
+拖到**屏幕上边**松手 → 收成一块迷你登机牌。它是展开版的顶部裁切（同一套渲染），所以字体、字重、格宽、数字位数、货币标签位置**完全一致**；宽度也相同，吸附时只有高度变化，视觉不跳变。
+
+沿顶边可横向拖动，点一下展开回完整卡片。
+
+**左右边不吸附** —— 窗口停在松手的位置。
+
+---
+
+## 系统托盘
+
+<p align="center">
+  <img src="assets/tray.png" width="820" alt="拖到屏幕下边或点击窗口外 → 最小化到托盘，只留一个图标，悬浮显示名称 + 价格 + 涨跌幅">
+</p>
+
+往下拖，或**点击窗口其他位置** → 最小化到托盘。只留一个图标，悬浮显示「名称 价格 涨跌幅」。
+
+单击 / 双击图标恢复，右键菜单退出。
+
+---
+
+## 交互一览
+
+| 状态 | 操作 | 行为 |
+|---|---|---|
+| 展开态 | 点窗口外任意位置 | 最小化到托盘 |
+| | 拖到屏幕上边 | 收成迷你登机牌 |
+| | 拖到屏幕下边 | 最小化到托盘 |
+| 胶囊态 | 点窗口外 | 不处理 |
+| | 单击胶囊 | 展开成完整卡片 |
+| | 沿顶边拖动 | 滑动 |
+| 托盘 | 单击 / 双击图标 | 恢复显示 |
+| | 右键 | 菜单（恢复显示 / 退出） |
+
+**其他操作**：拖动卡片移动窗口 · 双击搜索框换股 · 单击周期按钮切换 · 滚轮缩放 K 线 · 单击自选行切换 · 右键菜单（主题 / 自选增删 / 托盘 / 退出）
+
+**单实例**：重复双击 exe 不会开出多个窗口，第二次启动会把已有窗口唤回前台。
+
+---
+
+## 多市场
 
 | 市场 | 格式 | 例子 |
 |---|---|---|
 | 上交所 | `sh` + 6 位 | `sh600519`（贵州茅台） |
 | 深交所 | `sz` + 6 位 | `sz000001`（平安银行） |
-| 港股 | `hk` + 5 位 | `hk00700`（腾讯） |
+| 港股 | `hk` + 5 位 | `hk01810`（小米集团） |
 | 美股 | `us` + 代码 | `usAAPL.OQ` / `usIXIC`（纳斯达克） |
 
-不确定代码时直接搜名称（中文或英文都行），候选列表会给出正确格式。
+个股、ETF、指数都支持。不确定代码时直接搜名称（中文或英文都行），候选列表会给出正确格式。
 
 ---
 
@@ -160,22 +167,38 @@ python quote_widget.py --dump-render out.png    # 只渲染一张卡片后退出
 
 **为什么美股分时用新浪**：腾讯的分钟端点对美股只返回空数据，新浪是唯一有多日分时的免费源。新浪的 1 分钟源对 `.INX` / `.DJI` 返回 2020 年的僵尸数据，所以统一用 5 分钟粒度。
 
-**免责声明**：本工具仅做行情展示，不构成任何投资建议。数据可能有延迟、缺失或错误，请勿作为交易依据。
-
 ---
 
-## 从源码构建
+## 从源码运行
+
+需要 Windows + Python。**开发和测试环境是 Python 3.13**；代码没用 3.10+ 的专属语法，理论上 3.10+ 都能跑，但没在更低版本上验证过。
 
 ```bash
 pip install -r requirements.txt
-pip install pyinstaller
+python quote_widget.py
 
-# Windows PowerShell
+# 可选参数
+python quote_widget.py --symbol sh600519        # 启动时显示的标的
+python quote_widget.py --watchlist sh000001,sz399001,hk00700
+python quote_widget.py --debug                  # 打印渲染诊断信息
+python quote_widget.py --dump-render out.png    # 只渲染一张卡片后退出（自检用）
+```
+
+### 打包
+
+```bash
+pip install pyinstaller
 powershell -ExecutionPolicy Bypass -File .\build.ps1
-# 产物：dist\Splitflap-quoteV1.21.exe
+# 产物：dist\Splitflap-quoteV1.22.exe
 ```
 
 > 打包前先关掉正在运行的小窗 —— exe 被占用时 PyInstaller 会写到一半失败。
+
+### 重新生成 README 素材
+
+```bash
+python tools/make_readme_assets.py
+```
 
 ---
 
@@ -190,9 +213,19 @@ powershell -ExecutionPolicy Bypass -File .\build.ps1
 
 ---
 
+## Star History
+
+<p align="center">
+  <a href="https://www.star-history.com/#Tuus-Ai/Splitflap-quote&Date">
+    <img src="https://api.star-history.com/svg?repos=Tuus-Ai/Splitflap-quote&type=Date" width="880" alt="Star History Chart">
+  </a>
+</p>
+
+---
+
 ## 开发说明
 
-单文件 `quote_widget.py`，约 2100 行，无框架。
+单文件 `quote_widget.py`，约 2200 行，无框架。
 
 **渲染**：整张卡片用 Pillow 画成一张 RGBA 图，再贴到 tkinter Canvas（tkinter 画不出圆角、翻牌格、渐变）。先按 2× 超采样绘制，再用 BOX 滤镜缩到物理像素 —— 不用 LANCZOS，因为它缩小 2× 时会在高对比边缘产生振铃。
 
@@ -200,15 +233,7 @@ powershell -ExecutionPolicy Bypass -File .\build.ps1
 
 **DPI**：canvas 坐标单位是物理像素，PhotoImage 也必须是物理尺寸，所以渲染时按屏幕缩放系数（`winfo_fpixels("1i")/96`）输出。
 
-**迷你登机牌**不是另画一套，而是**直接裁展开版渲染结果的顶部** —— 同一套渲染代码，所以字体、字重、格宽、数字位数、货币标签位置天然一致。
-
-**README 素材**（横幅 / 各市场截图 / 热力图）由 `tools/make_readme_assets.py` 生成，截图是**真实渲染**不是重画：
-
-```bash
-python tools/make_readme_assets.py
-```
-
-**点击外部最小化**用 `GetAsyncKeyState` 做左键「按下沿」检测 + 光标是否在窗口矩形外，150ms 轮询。菜单打开时不触发（`grab_current()` 存在），窗口已在托盘时也不触发。
+**点击外部最小化**用 `GetAsyncKeyState` 的**低位（latched）**做按下检测 + 光标是否在窗口矩形外，60ms 轮询。只看高位会漏掉短于轮询间隔的点击。
 
 ---
 

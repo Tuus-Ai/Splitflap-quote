@@ -1,19 +1,22 @@
 # -*- coding: utf-8 -*-
-"""生成 README 用的图片素材。
+"""生成 README 用的图片素材（全部是真实渲染，不是重画）。
 
-  assets/hero.png          封面横幅（代码墙 + 翻牌价格）
-  assets/shot-*.png        各市场实拍（真实渲染，非重画）
-  assets/heatmap.png       提交活跃度热力图（GitHub 风格，读真实 git log）
+  assets/hero.png        登机牌特写（招牌元素）
+  assets/card-dark.png   完整卡片 · 暗色
+  assets/card-light.png  完整卡片 · 亮色
+  assets/capsule.png     胶囊态（贴上边）
+  assets/search.png      搜索换股
+  assets/periods.png     周期 + MA
+  assets/crosshair.png   十字线
+  assets/tray.png        系统托盘
 
 用法：python tools/make_readme_assets.py
 """
 from __future__ import annotations
 
 import importlib.util
-import subprocess
 import sys
 import tkinter as tk
-from datetime import date, timedelta
 from pathlib import Path
 
 from PIL import Image, ImageChops, ImageDraw, ImageFilter, ImageFont
@@ -25,7 +28,6 @@ OUT = ROOT / "assets"
 
 sys.dont_write_bytecode = True
 
-# ---- 封面模板配色（跟内容模板一致）----
 BG = (8, 9, 12)
 TEXT = (245, 246, 248)
 MUTED = (139, 151, 166)
@@ -36,15 +38,14 @@ PURPLE_DARK = (109, 78, 214)
 BOLD = "C:/Windows/Fonts/msyhbd.ttc"
 REG = "C:/Windows/Fonts/msyh.ttc"
 MONO = "C:/Windows/Fonts/consola.ttf"
-MONOB = "C:/Windows/Fonts/consolab.ttf"
 
 
 def F(size, bold=False):
     return ImageFont.truetype(BOLD if bold else REG, size)
 
 
-def M(size, bold=False):
-    return ImageFont.truetype(MONOB if bold else MONO, size)
+def M(size):
+    return ImageFont.truetype(MONO, size)
 
 
 def load_widget():
@@ -55,210 +56,225 @@ def load_widget():
     return m
 
 
-# ================================================================ 封面横幅
-def make_hero(w):
-    W, H = 1280, 560
-    img = Image.new("RGB", (W, H), BG)
+def canvas(w, h, color=BG):
+    img = Image.new("RGB", (w, h), color)
+    d = ImageDraw.Draw(img)
+    return img, d
 
-    # 代码墙：直接读源码真实片段
-    # 只取纯 ASCII 行：Consolas 没有中文字形，中文会渲染成方框
+
+def code_wall(img, alpha=62):
+    """左侧低透明度代码墙（内容模板封面的风格）。"""
+    W, H = img.size
     lines = [ln.rstrip() for ln in SRC.read_text(encoding="utf-8").splitlines()
              if ln.strip() and not ln.strip().startswith("#")
-             and ln.strip().isascii() and 8 < len(ln.strip()) <= 72][:80]
+             and ln.strip().isascii() and 8 < len(ln.strip()) <= 72]
     layer = Image.new("RGBA", (W, H), (0, 0, 0, 0))
     d = ImageDraw.Draw(layer)
-    y, i = 18, 0
-    while y < H - 10:
-        d.text((26, y), lines[i % len(lines)][:90], font=M(12), fill=(205, 214, 232, 62))
-        y += 22
+    y, i = 16, 0
+    while y < H - 8:
+        d.text((22, y), lines[i % len(lines)], font=M(12), fill=(205, 214, 232, alpha))
+        y += 21
         i += 1
     layer = layer.filter(ImageFilter.GaussianBlur(0.6))
-    # 右侧渐隐，给标题留干净背景
     mask = Image.new("L", (W, H), 0)
     md = ImageDraw.Draw(mask)
     for x in range(W):
-        a = 255 if x < 420 else (0 if x > 760 else int((760 - x) / 340 * 255))
+        a = 255 if x < W * 0.33 else (0 if x > W * 0.6 else int((W * 0.6 - x) / (W * 0.27) * 255))
         md.line((x, 0, x, H), fill=a)
     layer.putalpha(ImageChops.multiply(layer.getchannel("A"), mask))
-    img = Image.alpha_composite(img.convert("RGBA"), layer).convert("RGB")
+    return Image.alpha_composite(img.convert("RGBA"), layer).convert("RGB")
 
-    # 紫色光晕
-    glow = Image.new("RGBA", (W, H), (0, 0, 0, 0))
-    gd = ImageDraw.Draw(glow)
+
+def glow(img, cx, cy, r=230, alpha=115):
+    W, H = img.size
+    g = Image.new("RGBA", (W, H), (0, 0, 0, 0))
+    gd = ImageDraw.Draw(g)
     for k in range(3):
-        r = 240 - k * 22
-        gd.ellipse((250 - r, 290 - r, 250 + r, 290 + r),
-                   fill=PURPLE_DARK + (120 // (k + 2),))
-    img = Image.alpha_composite(img.convert("RGBA"),
-                                glow.filter(ImageFilter.GaussianBlur(110))).convert("RGB")
+        rr = r - k * 22
+        gd.ellipse((cx - rr, cy - rr, cx + rr, cy + rr), fill=PURPLE_DARK + (alpha // (k + 2),))
+    return Image.alpha_composite(img.convert("RGBA"),
+                                 g.filter(ImageFilter.GaussianBlur(105))).convert("RGB")
 
+
+class Shot:
+    def __init__(self, w):
+        self.m = w
+        self.root = tk.Tk()
+        self.root.withdraw()
+        self.q = w.QuoteWidget(self.root, symbol="sh000001")
+        self.root.update_idletasks()
+
+    def state(self, sym="sh000001", period="min", kcount=80, crosshair=None):
+        w, q = self.m, self.q
+        q.symbol = sym
+        q.info = w.fetch_quote(sym)
+        q.period = period
+        q.series, q.prec = [], None
+        q.kline, q.kline_full = [], []
+        if period == "min":
+            q.series, q.prec = w.fetch_minute(sym)
+        elif period == "d5":
+            q.series, q.prec = w.fetch_5day(sym)
+        else:
+            q.kline_full = w.fetch_kline(sym, period, count=300)
+            q.kline = q.kline_full[-kcount:]
+        q.watch = [("sh000001", "上证指数"), ("sz399001", "深证成指"),
+                   ("sz399006", "创业板指")]
+        q.watch_off = 0
+        self.root.update_idletasks()
+        st = q._build_state()
+        if crosshair:
+            st["crosshair"] = crosshair
+        return st
+
+    def theme(self, light):
+        self.m.apply_theme(light)
+
+    def card(self, **kw):
+        return self.m.render(self.state(**kw), scale=1.5)
+
+    def capsule(self, **kw):
+        return self.m.render_shrunk(scale=1.5, state=self.state(**kw))
+
+    def close(self):
+        self.root.destroy()
+
+
+# ================================================================ 各图
+def hero(s):
+    """登机牌特写：只有招牌元素，没有上下无关内容。"""
+    tag = s.capsule()
+    W, H = 1280, 520
+    img, d = canvas(W, H)
+    img = code_wall(img)
+    img = glow(img, 300, 270)
     d = ImageDraw.Draw(img)
-    # 顶部标签
-    d.ellipse((780, 96, 790, 106), fill=PURPLE)
-    d.text((804, 86), "WINDOWS DESKTOP WIDGET", font=M(15, True), fill=MUTED)
-
-    # 标题
-    # 标题按可用宽度自适应字号
-    avail = W - 780 - 40
-    size = 72
-    while size > 30:
-        f = F(size, True)
-        if d.textlength("Splitflap-quote", font=f) <= avail:
-            break
-        size -= 2
-    d.text((780, 130), "Splitflap-quote", font=F(size, True), fill=TEXT)
-    d.text((782, 224), "把行情钉在桌面角落", font=F(27), fill=MUTED)
-    d.text((782, 266), "价格像机场登机牌一样翻", font=F(27), fill=TEXT)
-
-    # 翻牌价格（真渲染，贴到左侧）
-    st = _state(w, "usIXIC")
-    card = w.render(st, scale=1.0)
-    # 只裁翻牌行区域
-    crop = card.crop((10, 70, 372, 140))
-    crop = crop.resize((int(crop.width * 1.75), int(crop.height * 1.75)), Image.LANCZOS)
-    # 圆角遮罩：读起来像一张卡片，而不是硬边色块
-    m = Image.new("L", crop.size, 0)
-    ImageDraw.Draw(m).rounded_rectangle((0, 0, crop.width - 1, crop.height - 1),
-                                        radius=14, fill=255)
-    img.paste(crop, (40, 250), m)
-
-    d.text((780, 330), "A股 / 港股 / 美股", font=F(24, True), fill=TEXT)
-    d.text((780, 372), "分时 · 5日 · 日K · 周K · 月K", font=F(22), fill=MUTED)
-    d.text((780, 408), "贴上边收成登机牌 · 点屏幕别处进托盘", font=F(22), fill=MUTED)
-
-    OUT.mkdir(exist_ok=True)
+    # 登机牌居中偏上，放大
+    k = 1.9
+    big = tag.resize((int(tag.width * k), int(tag.height * k)), Image.LANCZOS)
+    img.paste(big, ((W - big.width) // 2, 92), big)
+    d.text((W // 2, 92 + big.height + 46), "Splitflap-quote",
+           font=F(60, True), fill=TEXT, anchor="mm")
+    d.text((W // 2, 92 + big.height + 104), "把行情钉在桌面角落 · 价格像机场登机牌一样翻",
+           font=F(26), fill=MUTED, anchor="mm")
     img.save(OUT / "hero.png")
     print("saved hero.png", img.size)
 
 
-def _state(w, sym, period="min"):
-    q = getattr(w, "_tmp_widget")
-    q.symbol = sym
-    q.info = w.fetch_quote(sym)
-    q.period = period
-    q.series, q.prec = w.fetch_minute(sym)
-    q.kline, q.kline_full = [], []
-    q.watch = [(sym, q.info.get("name", ""))]
-    q.watch_off = 0
-    q.root.update_idletasks()
-    return q._build_state()
+def card(s, light, name):
+    c = s.card()
+    img, d = canvas(c.width + 60, c.height + 60, (226, 228, 232) if light else (30, 34, 42))
+    img.paste(c, (30, 30), c)
+    img.save(OUT / name)
+    print("saved", name, img.size)
 
 
-# ================================================================ 各市场实拍
-def make_shots(w):
-    items = [("usIXIC", "nasdaq", "纳斯达克指数 · 美股 · POINT"),
-             ("sh600519", "sh", "贵州茅台 · 沪市 · CNY"),
-             ("sz000001", "sz", "平安银行 · 深市 · CNY"),
-             ("hk01810", "hk", "小米集团 · 港股 · HKD")]
-    for sym, tag, label in items:
-        st = _state(w, sym)
-        card = w.render(st, scale=1.5)
-        # 加一行说明在图片下方
-        W, H = card.width, card.height + 56
-        out = Image.new("RGB", (W, H), BG)
-        out.paste(card, (0, 0), card)
-        d = ImageDraw.Draw(out)
-        d.text((20, card.height + 16), label, font=F(22), fill=MUTED)
-        out.save(OUT / f"shot-{tag}.png")
-        print("saved", f"shot-{tag}.png", out.size)
+def capsule(s):
+    tag = s.capsule()
+    img, d = canvas(tag.width + 60, tag.height + 110, (30, 34, 42))
+    img.paste(tag, (30, 30), tag)
+    d.text((img.width // 2, tag.height + 68), "拖到屏幕上边 → 收成迷你登机牌（与展开版同宽）",
+           font=F(22), fill=MUTED, anchor="mm")
+    img.save(OUT / "capsule.png")
+    print("saved capsule.png", img.size)
 
 
-# ================================================================ 提交热力图
-def _mono(size):
-    """等宽字体，带回退（Linux runner 没有 Consolas）。"""
-    for path in (MONO, "/usr/share/fonts/truetype/dejavu/DejaVuSansMono.ttf",
-                 "/usr/share/fonts/truetype/liberation/LiberationMono-Regular.ttf"):
-        try:
-            return ImageFont.truetype(path, size)
-        except Exception:
-            continue
-    return ImageFont.load_default()
+def search(s):
+    """搜索换股：卡片 + 模糊下拉。"""
+    c = s.card()
+    W, H = c.width + 60, c.height + 60
+    img, d = canvas(W, H, (30, 34, 42))
+    img.paste(c, (30, 30), c)
+    k = c.width / 372.0
+    bx0, by0 = 30 + int(16 * k), 30 + int(46 * k)
+    bx1 = 30 + int(356 * k)
+    rows = [("上证指数", "sh000001"), ("深证成指", "sz399001"),
+            ("创业板指", "sz399006"), ("沪深300", "sh000300")]
+    rh = int(34 * k)
+    bh = rh * len(rows) + int(12 * k)
+    ov = Image.new("RGBA", img.size, (0, 0, 0, 0))
+    od = ImageDraw.Draw(ov)
+    od.rounded_rectangle((bx0, by0, bx1, by0 + bh), radius=int(8 * k),
+                         fill=(39, 39, 43, 255), outline=(70, 70, 78, 255), width=2)
+    fr = ImageFont.truetype(REG, int(15 * k))
+    fm = ImageFont.truetype(MONO, int(14 * k))
+    for i, (nm, code) in enumerate(rows):
+        ry = by0 + int(6 * k) + i * rh
+        if i == 0:
+            od.rounded_rectangle((bx0, ry, bx1, ry + rh), radius=int(4 * k), fill=(61, 61, 68, 255))
+        od.text((bx0 + 14 * k, ry + rh / 2), nm, font=fr, fill=(232, 237, 243, 255), anchor="lm")
+        od.text((bx1 - 14 * k, ry + rh / 2), code, font=fm, fill=(139, 149, 163, 255), anchor="rm")
+    img.paste(ov, (0, 0), ov)
+    img.save(OUT / "search.png")
+    print("saved search.png", img.size)
 
 
-def make_heatmap():
-    """GitHub 风格提交热力图（读真实 git log）。
+def periods(s):
+    """周期 + MA：分时卡和日K卡并排。"""
+    a = s.card(period="min")
+    b = s.card(period="day")
+    gap = 26
+    W = a.width * 2 + gap + 60
+    H = a.height + 60
+    img, d = canvas(W, H, (30, 34, 42))
+    img.paste(a, (30, 30), a)
+    img.paste(b, (30 + a.width + gap, 30), b)
+    img.save(OUT / "periods.png")
+    print("saved periods.png", img.size)
 
-    只用 PIL + git，不依赖 tkinter / Windows 字体 —— 能在 Linux CI runner 上跑。
-    标签用英文（GitHub README 的惯例）。
-    """
-    try:
-        raw = subprocess.run(
-            ["git", "-C", str(ROOT), "log", "--date=short", "--pretty=%ad"],
-            capture_output=True, text=True, check=True).stdout
-        days = [ln.strip() for ln in raw.splitlines() if ln.strip()]
-    except Exception:
-        days = []
-    counts: dict[date, int] = {}
-    for ds in days:
-        try:
-            d0 = date.fromisoformat(ds)
-            counts[d0] = counts.get(d0, 0) + 1
-        except ValueError:
-            pass
 
-    today = date.today()
-    start = today - timedelta(days=today.weekday() + 1 + 25 * 7)
-    cell, gap = 16, 4
-    weeks = 26
-    left, top = 58, 40
-    W = left + weeks * (cell + gap) + 20
-    H = top + 7 * (cell + gap) + 46
+def crosshair(s):
+    c = s.card(crosshair=(236, 300))
+    img, d = canvas(c.width + 60, c.height + 60, (30, 34, 42))
+    img.paste(c, (30, 30), c)
+    img.save(OUT / "crosshair.png")
+    print("saved crosshair.png", img.size)
 
-    img = Image.new("RGB", (W, H), BG)
-    d = ImageDraw.Draw(img)
-    fm = _mono(13)
-    fb = _mono(15)
-    d.text((left, 12), "Commit activity", font=fb, fill=TEXT)
 
-    levels = [(26, 30, 38), (14, 68, 42), (26, 110, 62), (52, 160, 90), (86, 211, 128)]
-    wd = ["Mon", "", "Wed", "", "Fri", "", "Sun"]
-    for r in range(7):
-        if wd[r]:
-            d.text((14, top + r * (cell + gap) + 1), wd[r], font=fm, fill=DIM)
-
-    cur = start
-    for wk in range(weeks):
-        for r in range(7):
-            if cur > today:
-                break
-            n = counts.get(cur, 0)
-            lvl = 0 if n == 0 else min(4, n)
-            x = left + wk * (cell + gap)
-            y = top + r * (cell + gap)
-            d.rounded_rectangle((x, y, x + cell, y + cell), radius=3, fill=levels[lvl])
-            cur += timedelta(days=1)
-
-    lx, ly = W - 190, H - 26
-    d.text((lx - 40, ly - 3), "Less", font=fm, fill=DIM)
-    for i, c in enumerate(levels):
-        d.rounded_rectangle((lx + i * 18, ly, lx + i * 18 + 14, ly + 14), radius=2, fill=c)
-    d.text((lx + 5 * 18 + 4, ly - 3), "More", font=fm, fill=DIM)
-
-    total = sum(counts.values())
-    d.text((left, H - 26), f"{total} commits on {len(counts)} days",
-           font=fm, fill=MUTED)
-
-    img.save(OUT / "heatmap.png")
-    print("saved heatmap.png", img.size, f"({total} commits)")
+def tray(s):
+    """托盘示意：只留图标 + 悬浮提示。"""
+    W, H = 820, 250
+    img, d = canvas(W, H, (30, 34, 42))
+    d.rounded_rectangle((30, 40, W - 30, 200), radius=20, fill=(39, 39, 43))
+    d.text((66, 92), "系统托盘", font=F(30, True), fill=(176, 176, 183), anchor="lm")
+    d.text((66, 142), "只留一个图标", font=F(24), fill=(120, 120, 128), anchor="lm")
+    # 右侧：悬浮提示 + 头像
+    st = s.state()
+    tip = f"{st['name']} {st['price_txt']} {st['pct_txt']}"
+    ft = F(23, True)
+    tw = d.textlength(tip, font=ft) + 40
+    av_x = W - 96
+    tx = av_x - 24 - tw
+    d.rounded_rectangle((tx, 88, tx + tw, 152), radius=14, fill=(24, 24, 27),
+                        outline=(70, 70, 78), width=1)
+    d.text((tx + tw / 2, 120), tip, font=ft, fill=(232, 237, 243), anchor="mm")
+    av = s.m._get_avatar().resize((60, 60), Image.LANCZOS)
+    am = Image.new("L", (60, 60), 0)
+    ImageDraw.Draw(am).ellipse((0, 0, 59, 59), fill=255)
+    img.paste(av, (av_x, 90), am)
+    d.text((W // 2, 226), "单击 / 双击图标恢复 · 右键菜单退出", font=F(21), fill=DIM, anchor="mm")
+    img.save(OUT / "tray.png")
+    print("saved tray.png", img.size)
 
 
 def main():
     OUT.mkdir(exist_ok=True)
-    if "--heatmap-only" in sys.argv:
-        # CI 用：只需要热力图（不依赖 tkinter / Windows 字体）
-        make_heatmap()
-        return
     w = load_widget()
-    root = tk.Tk()
-    root.withdraw()
-    w._tmp_widget = w.QuoteWidget(root, symbol="usIXIC")
-    root.update_idletasks()
+    s = Shot(w)
     try:
-        make_hero(w)
-        make_shots(w)
+        s.theme(False)
+        hero(s)
+        card(s, False, "card-dark.png")
+        capsule(s)
+        search(s)
+        periods(s)
+        crosshair(s)
+        tray(s)
+        s.theme(True)
+        card(s, True, "card-light.png")
     finally:
-        root.destroy()
-    make_heatmap()
+        s.theme(False)
+        s.close()
 
 
 if __name__ == "__main__":

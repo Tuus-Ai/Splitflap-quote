@@ -1346,11 +1346,11 @@ class QuoteWidget:
         self.root.after((300000 if closed else REFRESH_MS), self._tick)
 
     def _poll_outside_click(self):
-        """点击屏幕其他位置 → 最小化到托盘（展开态和胶囊态都生效）。
+        """展开态下点击窗口外 → 最小化到托盘。胶囊态不处理。
 
         关键是用 GetAsyncKeyState 的**低位（latched）**：自上次读取以来按下过
-        就置位。只看高位（此刻是否按下）的话，150ms 轮询会漏掉短于轮询间隔的
-        点击（常见 60~120ms）—— 表现就是「要点好几次才成功」。
+        就置位。只看高位（此刻是否按下）的话，轮询会漏掉短于轮询间隔的点击
+        （常见 60~120ms）—— 表现就是「要点好几次才成功」。
         """
         try:
             v = ctypes.windll.user32.GetAsyncKeyState(0x01)
@@ -1366,7 +1366,8 @@ class QuoteWidget:
 
             # 窗口刚恢复显示的那一轮不判定 —— 否则「点托盘图标恢复」会被
             # 当成外部点击，立刻又缩回去。
-            if (fired and was_viewable and now_viewable
+            # 胶囊态不处理（单击胶囊是展开，不是最小化）
+            if (fired and not self.shrunk and was_viewable and now_viewable
                     and self.root.grab_current() is None):
                 pt = wintypes.POINT()
                 ctypes.windll.user32.GetCursorPos(ctypes.byref(pt))
@@ -1817,8 +1818,10 @@ def _render(state: dict, scale: float) -> Image.Image:
 
 # ---- 缩小态：边缘小胶囊（贴边吸附后缩成这个，点一下恢复）----
 FLAP_FONT = 26                      # 翻牌数字字号（展开版和 mini 共用，保证视觉一致）
-SHRINK_CROP = (46, 126)            # 迷你胶囊裁切范围（逻辑 y）：名称行 + 翻牌行
-SHRINK_W, SHRINK_H = W, 80        # 迷你登机牌 = 展开版同宽（372），高 80
+SHRINK_CROP = (46, 132)            # 迷你胶囊裁切范围（逻辑 y）：名称行 + 翻牌行
+                                   # 底部取 132：让「翻牌格底 → 卡片底」= 「卡片顶 → 名称文字」
+                                   # 都是 ~10 逻辑像素，整体视觉垂直居中（原来 126 只有 4px，显得贴边）
+SHRINK_W, SHRINK_H = W, 86        # 迷你登机牌 = 展开版同宽（372），高 = 裁切高度
 SHRINK_VW, SHRINK_VH = 88, 258    # 迷你登机牌（竖版，贴左右边）
 C_TEAL = (63, 208, 201)
 C_UP_L = (52, 199, 123)      # 蜡烛绿涨
