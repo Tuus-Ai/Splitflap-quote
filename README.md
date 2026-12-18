@@ -77,7 +77,7 @@ A股 / 港股 / 美股，个股、ETF、指数都支持。价格单位自动标�
 
 ### 方式一：下载 exe（推荐）
 
-去 [Releases](https://github.com/Tuus-Ai/Splitflap-quote/releases) 下载最新的 `Splitflap-quote.exe`，双击运行。
+去 [Releases](https://github.com/Tuus-Ai/Splitflap-quote/releases) 下载最新的 `Splitflap-quoteV1.21.exe`，双击运行。
 
 **首次运行会弹 SmartScreen「未知发布者」** —— 这个 exe 没有做代码签名（个人项目，签名证书约 ¥500+/年）。点 **更多信息 → 仍要运行** 即可。
 
@@ -172,7 +172,7 @@ pip install pyinstaller
 
 # Windows PowerShell
 powershell -ExecutionPolicy Bypass -File .\build.ps1
-# 产物：dist\Splitflap-quote.exe
+# 产物：dist\Splitflap-quoteV1.21.exe
 ```
 
 > 打包前先关掉正在运行的小窗 —— exe 被占用时 PyInstaller 会写到一半失败。

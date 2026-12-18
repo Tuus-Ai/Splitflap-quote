@@ -800,6 +800,7 @@ class QuoteWidget:
 
         self._tray = None          # pystray 图标实例
         self._prev_lbutton = False  # 上一轮左键状态（做按下沿检测）
+        self._was_viewable = False  # 上一轮窗口是否可见（防止托盘恢复时误判）
         self._place()
         # 去标题栏生效后再显示，避免闪一帧白框
         root.after(120, self._show)
@@ -1347,14 +1348,26 @@ class QuoteWidget:
     def _poll_outside_click(self):
         """点击屏幕其他位置 → 最小化到托盘（展开态和胶囊态都生效）。
 
-        用 GetAsyncKeyState 做左键「按下沿」检测 + 光标是否在窗口矩形外。
-        菜单打开时不触发（grab 存在），窗口已在托盘时也不触发。
+        关键是用 GetAsyncKeyState 的**低位（latched）**：自上次读取以来按下过
+        就置位。只看高位（此刻是否按下）的话，150ms 轮询会漏掉短于轮询间隔的
+        点击（常见 60~120ms）—— 表现就是「要点好几次才成功」。
         """
         try:
-            down = bool(ctypes.windll.user32.GetAsyncKeyState(0x01) & 0x8000)
-            edge = down and not self._prev_lbutton       # 按下的那一瞬间
-            self._prev_lbutton = down                    # 始终更新，窗口隐藏时也要跟
-            if edge and self.root.winfo_viewable() and self.root.grab_current() is None:
+            v = ctypes.windll.user32.GetAsyncKeyState(0x01)
+            down_now = bool(v & 0x8000)          # 此刻按着
+            pressed_since = bool(v & 0x0001)     # 上次读之后按下过（读后自动清零）
+            edge = down_now and not self._prev_lbutton
+            self._prev_lbutton = down_now
+            fired = pressed_since or edge
+
+            was_viewable = self._was_viewable
+            now_viewable = bool(self.root.winfo_viewable())
+            self._was_viewable = now_viewable
+
+            # 窗口刚恢复显示的那一轮不判定 —— 否则「点托盘图标恢复」会被
+            # 当成外部点击，立刻又缩回去。
+            if (fired and was_viewable and now_viewable
+                    and self.root.grab_current() is None):
                 pt = wintypes.POINT()
                 ctypes.windll.user32.GetCursorPos(ctypes.byref(pt))
                 hwnd = (ctypes.windll.user32.GetParent(self.root.winfo_id())
@@ -1365,7 +1378,7 @@ class QuoteWidget:
                     self._minimize_to_tray()
         except Exception:
             pass
-        self.root.after(150, self._poll_outside_click)
+        self.root.after(60, self._poll_outside_click)
 
     def _poll_show(self):
         """轮询单实例信号：另一个双击的进程写了 instance.show → 展开并前置。"""
