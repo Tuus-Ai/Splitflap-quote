@@ -1,0 +1,39 @@
+name: 更新提交热力图
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  heatmap:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+
+      - name: 安装依赖
+        run: pip install Pillow
+
+      - name: 生成热力图
+        run: python tools/make_readme_assets.py --heatmap-only
+
+      - name: 提交变更
+        run: |
+          if git diff --quiet assets/heatmap.png; then
+            echo "热力图无变化，跳过"
+            exit 0
+          fi
+          git config user.name  "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git add assets/heatmap.png
+          git commit -m "chore: 更新提交热力图"
+          git push

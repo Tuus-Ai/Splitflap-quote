@@ -1,18 +1,20 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
-"""桌面行情小窗 —— 把股票行情钉在桌面角落的小工具。
+"""Splitflap-quote —— 把行情钉在 Windows 桌面角落的小窗。
 
-一个绿色单文件的 Windows 桌面小窗：输入代码或名称就能查行情，
-支持分时 / 5日 / 日K / 周K / 月K 五种周期，鼠标划上去看十字线与气泡，
-拖到屏幕边缘自动收起成一条边，双击卡片进入换股。
+价格用机场登机牌翻牌（split-flap）样式显示。输入代码或名称换股，
+支持分时 / 5日 / 日K / 周K / 月K 五种周期，鼠标划上去看十字线与气泡。
+
+贴边：拖到屏幕上边收成迷你登机牌，拖到下边进系统托盘。
+点击屏幕其他位置也会最小化到托盘（看一眼就走，不占桌面）。
 
 纯行情展示工具：不荐股、不预测、不构成投资建议。
-数据来自腾讯公开行情接口。
+数据来自腾讯和新浪的免费公开接口。
 
 用法：
-  行情小窗.exe                 直接双击
-  行情小窗.exe --symbol 600519 启动即看某只
-  行情小窗.py                  用 Python 直接跑
+  Splitflap-quote.exe                  直接双击
+  Splitflap-quote.exe --symbol sh600519 启动即看某只
+  Splitflap-quote.py                   用 Python 直接跑
 """
 
 from __future__ import annotations
@@ -797,12 +799,14 @@ class QuoteWidget:
         self.canvas.bind("<MouseWheel>", self._on_wheel)
 
         self._tray = None          # pystray 图标实例
+        self._prev_lbutton = False  # 上一轮左键状态（做按下沿检测）
         self._place()
         # 去标题栏生效后再显示，避免闪一帧白框
         root.after(120, self._show)
         self.refresh()
         root.after(REFRESH_MS, self._tick)
         root.after(400, self._poll_show)
+        root.after(600, self._poll_outside_click)
 
 
     def _show(self):
@@ -1340,6 +1344,29 @@ class QuoteWidget:
             self.refresh()
         self.root.after((300000 if closed else REFRESH_MS), self._tick)
 
+    def _poll_outside_click(self):
+        """点击屏幕其他位置 → 最小化到托盘（展开态和胶囊态都生效）。
+
+        用 GetAsyncKeyState 做左键「按下沿」检测 + 光标是否在窗口矩形外。
+        菜单打开时不触发（grab 存在），窗口已在托盘时也不触发。
+        """
+        try:
+            down = bool(ctypes.windll.user32.GetAsyncKeyState(0x01) & 0x8000)
+            edge = down and not self._prev_lbutton       # 按下的那一瞬间
+            self._prev_lbutton = down                    # 始终更新，窗口隐藏时也要跟
+            if edge and self.root.winfo_viewable() and self.root.grab_current() is None:
+                pt = wintypes.POINT()
+                ctypes.windll.user32.GetCursorPos(ctypes.byref(pt))
+                hwnd = (ctypes.windll.user32.GetParent(self.root.winfo_id())
+                        or self.root.winfo_id())
+                rc = wintypes.RECT()
+                ctypes.windll.user32.GetWindowRect(hwnd, ctypes.byref(rc))
+                if not (rc.left <= pt.x < rc.right and rc.top <= pt.y < rc.bottom):
+                    self._minimize_to_tray()
+        except Exception:
+            pass
+        self.root.after(150, self._poll_outside_click)
+
     def _poll_show(self):
         """轮询单实例信号：另一个双击的进程写了 instance.show → 展开并前置。"""
         flag = _cfg_dir() / "instance.show"
@@ -1625,7 +1652,7 @@ def flap_number(img, d, x, y, text, f, color, cell_w, cell_h, gap=3,
 
 # ---------------------------------------------------------------- 主渲染
 def render(state: dict, scale: float = 1.0) -> Image.Image:
-    """state 见 行情小窗.py 的 _build_state()。
+    """state 见 Splitflap-quote.py 的 _build_state()。
 
     scale = 屏幕缩放系数（如 150% 屏传 1.5）。内部按 SS=2*scale 超采样绘制，
     最终缩到 (W*scale, H*scale) 物理像素 —— 因为 Tk canvas 的坐标单位是物理像素，

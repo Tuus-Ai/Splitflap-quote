@@ -1,10 +1,28 @@
-# Splitflap-quote
+![Splitflap-quote](assets/hero.png)
 
 把行情钉在 Windows 桌面角落的小窗。价格用**机场登机牌翻牌**的方式显示，拖到屏幕上边自动收成一块迷你登机牌，往下拖进系统托盘。
 
 不打开手机证券 App、不切浏览器标签，眼睛扫一眼就有数。
 
 > **本工具只展示行情，不提供任何投资建议。** 数据来自公开接口，可能有延迟，请以交易所和券商的正式数据为准。
+
+---
+
+## 截图
+
+| 纳斯达克指数（美股 · POINT） | 贵州茅台（沪市 · CNY） |
+|---|---|
+| ![纳斯达克](assets/shot-nasdaq.png) | ![沪市](assets/shot-sh.png) |
+
+| 平安银行（深市 · CNY） | 小米集团（港股 · HKD） |
+|---|---|
+| ![深市](assets/shot-sz.png) | ![港股](assets/shot-hk.png) |
+
+### 提交活跃度
+
+![提交活跃度](assets/heatmap.png)
+
+> 热力图由 `tools/make_readme_assets.py` 读取真实 `git log` 生成，每次提交后由 GitHub Action 自动更新。
 
 ---
 
@@ -44,6 +62,7 @@ PyInstaller 单文件打包，不需要装 Python，不写注册表。31MB 左�
 **贴边收成登机牌**
 - 拖到**屏幕上边** → 收成一块迷你登机牌（与展开版同宽，只是下面收起来），沿顶边可滑动，点一下展开
 - 拖到**屏幕下边** → 最小化到系统托盘，托盘图标悬浮显示「名称 价格 涨跌幅」
+- **点击屏幕其他位置** → 也最小化到托盘（v1.2 新增）。看一眼就走，不占桌面
 - 左右边不吸附，窗口停在松手位置
 
 **亮 / 暗主题**
@@ -182,6 +201,14 @@ powershell -ExecutionPolicy Bypass -File .\build.ps1
 **DPI**：canvas 坐标单位是物理像素，PhotoImage 也必须是物理尺寸，所以渲染时按屏幕缩放系数（`winfo_fpixels("1i")/96`）输出。
 
 **迷你登机牌**不是另画一套，而是**直接裁展开版渲染结果的顶部** —— 同一套渲染代码，所以字体、字重、格宽、数字位数、货币标签位置天然一致。
+
+**README 素材**（横幅 / 各市场截图 / 热力图）由 `tools/make_readme_assets.py` 生成，截图是**真实渲染**不是重画：
+
+```bash
+python tools/make_readme_assets.py
+```
+
+**点击外部最小化**用 `GetAsyncKeyState` 做左键「按下沿」检测 + 光标是否在窗口矩形外，150ms 轮询。菜单打开时不触发（`grab_current()` 存在），窗口已在托盘时也不触发。
 
 ---
 
