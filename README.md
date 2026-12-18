@@ -17,7 +17,7 @@
 </p>
 
 <p align="center">
-  <a href="https://www.xiaohongshu.com/search_result?keyword=Tuus" target="_blank" rel="noopener noreferrer">
+  <a href="https://www.xiaohongshu.com/user/profile/5ddfbdfd00000000010012a1" target="_blank" rel="noopener noreferrer">
     <img src="https://img.shields.io/badge/%E5%B0%8F%E7%BA%A2%E4%B9%A6-Tuus-FF2442?style=flat-square" alt="小红书 Tuus">
   </a>
 </p>
@@ -258,5 +258,5 @@ python tools/make_readme_assets.py
 ---
 
 <p align="center">
-  更多桌面工具分享，小红书搜「<a href="https://www.xiaohongshu.com/search_result?keyword=Tuus" target="_blank" rel="noopener noreferrer">Tuus</a>」
+  更多桌面工具分享，小红书搜「<a href="https://www.xiaohongshu.com/user/profile/5ddfbdfd00000000010012a1" target="_blank" rel="noopener noreferrer">Tuus</a>」
 </p>
