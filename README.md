@@ -258,5 +258,5 @@ python tools/make_readme_assets.py
 ---
 
 <p align="center">
-  更多桌面工具分享，小红书搜「<a href="https://www.xiaohongshu.com/user/profile/5ddfbdfd00000000010012a1" target="_blank" rel="noopener noreferrer">Tuus</a>」
+  更多好物分享，小红书：<a href="https://www.xiaohongshu.com/user/profile/5ddfbdfd00000000010012a1" target="_blank" rel="noopener noreferrer">Tuus</a>
 </p>
