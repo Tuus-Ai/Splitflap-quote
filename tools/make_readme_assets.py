@@ -23,7 +23,7 @@ from PIL import Image, ImageChops, ImageDraw, ImageFilter, ImageFont
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent
-SRC = ROOT / "quote_widget.py"
+SRC = ROOT / "splitflap_quote.py"
 OUT = ROOT / "assets"
 
 sys.dont_write_bytecode = True
@@ -49,9 +49,9 @@ def M(size):
 
 
 def load_widget():
-    spec = importlib.util.spec_from_file_location("quote_widget", str(SRC))
+    spec = importlib.util.spec_from_file_location("splitflap_quote", str(SRC))
     m = importlib.util.module_from_spec(spec)
-    sys.modules["quote_widget"] = m
+    sys.modules["splitflap_quote"] = m
     spec.loader.exec_module(m)
     return m
 

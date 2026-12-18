@@ -12,6 +12,7 @@
   <img src="https://img.shields.io/github/stars/Tuus-Ai/Splitflap-quote?style=flat-square&color=111111&label=stars" alt="Stars">
   <img src="https://img.shields.io/github/v/release/Tuus-Ai/Splitflap-quote?style=flat-square&color=111111&label=release" alt="Release">
   <img src="https://img.shields.io/badge/platform-Windows-111111?style=flat-square" alt="Windows">
+  <img src="https://img.shields.io/badge/python-3.13-111111?style=flat-square" alt="Python 3.13">
   <img src="https://img.shields.io/badge/license-MIT-111111?style=flat-square" alt="MIT license">
 </p>
 
@@ -21,7 +22,9 @@
 
 ## 快速开始
 
-去 [Releases](https://github.com/Tuus-Ai/Splitflap-quote/releases) 下载最新的 exe，双击运行。不需要装 Python。
+[**前往 Releases 下载最新版**](https://github.com/Tuus-Ai/Splitflap-quote/releases/latest) → 下载附件 `Splitflap-quoteV1.22.exe`（约 31 MB），双击运行。不需要装 Python。
+
+系统要求：**Windows 10 / 11**（64 位）。
 
 > **首次运行会弹 SmartScreen「未知发布者」** —— exe 未做代码签名（个人项目），点 **更多信息 → 仍要运行** 即可。
 
@@ -117,7 +120,7 @@
 
 往下拖，或**点击窗口其他位置** → 最小化到托盘。只留一个图标，悬浮显示「名称 价格 涨跌幅」。
 
-单击 / 双击图标恢复，右键菜单退出。
+**怎么找回窗口**：**左键单击**托盘图标 → 恢复显示（双击也行）；**右键** → 菜单（恢复显示 / 退出）。也可以用 `--symbol` 再启动一次，单实例会把它唤回前台。
 
 ---
 
@@ -131,8 +134,9 @@
 | 胶囊态 | 点窗口外 | 不处理 |
 | | 单击胶囊 | 展开成完整卡片 |
 | | 沿顶边拖动 | 滑动 |
-| 托盘 | 单击 / 双击图标 | 恢复显示 |
+| 托盘 | 左键单击 / 双击图标 | 恢复显示 |
 | | 右键 | 菜单（恢复显示 / 退出） |
+| | 再次启动 exe | 单实例唤回已有窗口 |
 
 **其他操作**：拖动卡片移动窗口 · 双击搜索框换股 · 单击周期按钮切换 · 滚轮缩放 K 线 · 单击自选行切换 · 右键菜单（主题 / 自选增删 / 托盘 / 退出）
 
@@ -155,7 +159,9 @@
 
 ## 数据源
 
-全部使用**免费公开接口**，不需要 API key、不需要注册：
+全部使用**免费公开接口**，不需要 API key、不需要注册。
+
+> 所有接口均为公开免费源，**仅供个人学习与桌面展示**；请勿用于交易决策或高频抓取。
 
 | 数据 | 来源 |
 |---|---|
@@ -173,15 +179,17 @@
 
 需要 Windows + Python。**开发和测试环境是 Python 3.13**；代码没用 3.10+ 的专属语法，理论上 3.10+ 都能跑，但没在更低版本上验证过。
 
+> 官方 exe **未做代码签名**，所以首次运行会弹 SmartScreen。自己从源码打包可以避免这个问题（本地构建的文件不会被标记为「未知发布者」）。
+
 ```bash
 pip install -r requirements.txt
-python quote_widget.py
+python splitflap_quote.py
 
 # 可选参数
-python quote_widget.py --symbol sh600519        # 启动时显示的标的
-python quote_widget.py --watchlist sh000001,sz399001,hk00700
-python quote_widget.py --debug                  # 打印渲染诊断信息
-python quote_widget.py --dump-render out.png    # 只渲染一张卡片后退出（自检用）
+python splitflap_quote.py --symbol sh600519        # 启动时显示的标的
+python splitflap_quote.py --watchlist sh000001,sz399001,hk00700
+python splitflap_quote.py --debug                  # 打印渲染诊断信息
+python splitflap_quote.py --dump-render out.png    # 只渲染一张卡片后退出（自检用）
 ```
 
 ### 打包
@@ -225,7 +233,7 @@ python tools/make_readme_assets.py
 
 ## 开发说明
 
-单文件 `quote_widget.py`，约 2200 行，无框架。
+单文件 `splitflap_quote.py`，约 2200 行，无框架。
 
 **渲染**：整张卡片用 Pillow 画成一张 RGBA 图，再贴到 tkinter Canvas（tkinter 画不出圆角、翻牌格、渐变）。先按 2× 超采样绘制，再用 BOX 滤镜缩到物理像素 —— 不用 LANCZOS，因为它缩小 2× 时会在高对比边缘产生振铃。
 

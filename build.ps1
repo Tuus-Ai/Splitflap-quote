@@ -12,7 +12,7 @@ python -m PyInstaller --onefile --windowed `
   --distpath (Join-Path $root "dist") `
   --workpath (Join-Path $root "build") `
   --specpath (Join-Path $root "build") `
-  "quote_widget.py"
+  "splitflap_quote.py"
 
 if ($LASTEXITCODE -ne 0) {
     Remove-Item -Recurse -Force (Join-Path $root "build") -ErrorAction SilentlyContinue
