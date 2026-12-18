@@ -16,6 +16,12 @@
   <img src="https://img.shields.io/badge/license-MIT-111111?style=flat-square" alt="MIT license">
 </p>
 
+<p align="center">
+  <a href="https://www.xiaohongshu.com/search_result?keyword=Tuus" target="_blank" rel="noopener noreferrer">
+    <img src="https://img.shields.io/badge/%E5%B0%8F%E7%BA%A2%E4%B9%A6-Tuus-FF2442?style=flat-square" alt="小红书 Tuus">
+  </a>
+</p>
+
 > **本工具只展示行情，不提供任何投资建议。** 数据来自公开接口，可能有延迟，请以交易所和券商的正式数据为准。
 
 ---
@@ -248,3 +254,9 @@ python tools/make_readme_assets.py
 ## 许可证
 
 [MIT](LICENSE) © 2026 Tuus-Ai
+
+---
+
+<p align="center">
+  更多桌面工具分享，小红书搜「<a href="https://www.xiaohongshu.com/search_result?keyword=Tuus" target="_blank" rel="noopener noreferrer">Tuus</a>」
+</p>
