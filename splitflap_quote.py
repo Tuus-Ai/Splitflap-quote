@@ -775,6 +775,7 @@ class QuoteWidget:
         self._chart_labels = []         # 每个点对应的气泡文字
         self._font8 = None
         self._cr_font = tkfont.Font(family="Consolas", size=8)   # 十字线气泡字体（缓存）
+        self._cr_font_cjk = tkfont.Font(family="Microsoft YaHei UI", size=8)  # 含中文时用
         self._drag_off = (0, 0)
         self._pos = [0, 0]                  # 自己跟踪的窗口位置（winfo 可能滞后）
         self._cache = {}                # symbol -> (info, series, kline, prec, ts) 行情缓存
@@ -1343,7 +1344,7 @@ class QuoteWidget:
         c.create_line(px_p, y_p, px_p, y2_p, fill=cr_line, dash=(3, 3), tags="crosshair")
         # 气泡
         txt = self._chart_labels[idx] if idx < len(self._chart_labels) else ""
-        f = self._cr_font
+        f = self._cr_font if txt.isascii() else self._cr_font_cjk
         tw = f.measure(txt)
         bw = tw + 16
         bx = min(max(px - bw / 2, x), x2 - bw) * self.k
