@@ -935,6 +935,7 @@ class QuoteWidget:
         self._v_paint = tk.BooleanVar(value=False)
         self._v_alma = tk.BooleanVar(value=False)
         self._tray = None          # pystray 图标实例
+        self._menu_guard_until = 0.0  # 菜单打开/刚关闭时，不触发「点窗口外」
         self._prev_lbutton = False  # 上一轮左键状态（做按下沿检测）
         self._was_viewable = False  # 上一轮窗口是否可见（防止托盘恢复时误判）
         self._place()
@@ -1158,7 +1159,8 @@ class QuoteWidget:
         m.add_command(label="重新加载自选", command=self._reload_watch)
         m.add_separator()
         tr = tk.Menu(m, tearoff=0, bg=PANEL, fg=TEXT,
-                     activebackground=LINE, activeforeground=TEXT)
+                     activebackground=LINE, activeforeground=TEXT,
+                     selectcolor=TEXT)
         tr.add_checkbutton(label="显示趋势信号", variable=self._v_trend,
                            command=self._on_trend_menu)
         tr.add_checkbutton(label="信号蜡烛染色", variable=self._v_paint,
@@ -1169,10 +1171,13 @@ class QuoteWidget:
         m.add_command(label="最小化到托盘", command=self._minimize_to_tray)
         m.add_separator()
         m.add_command(label="退出", command=self._quit)
+        # 菜单打开期间 / 选完菜单项的瞬间，都不算「点了窗口外」
+        self._menu_guard_until = time.time() + 15.0
         try:
             m.tk_popup(e.x_root, e.y_root)
         finally:
             m.grab_release()
+            self._menu_guard_until = time.time() + 0.4
 
     def _toggle_theme(self):
         """切换亮色/暗色主题，更新所有控件配色后重绘。"""
@@ -1609,7 +1614,8 @@ class QuoteWidget:
             # 当成外部点击，立刻又缩回去。
             # 胶囊态不处理（单击胶囊是展开，不是最小化）
             if (fired and not self.shrunk and was_viewable and now_viewable
-                    and self.root.grab_current() is None):
+                    and self.root.grab_current() is None
+                    and time.time() >= self._menu_guard_until):
                 pt = wintypes.POINT()
                 ctypes.windll.user32.GetCursorPos(ctypes.byref(pt))
                 hwnd = (ctypes.windll.user32.GetParent(self.root.winfo_id())
@@ -2339,16 +2345,18 @@ def _draw_chart(img, d, state, x, y, w, h):
             yo = y + h - (o - lo) / rng * h
             yc = y + h - (cl - lo) / rng * h
             col = C_UP if cl >= o else C_DOWN
-            # 可选：按趋势轻染实体（影线不变、只染实体；用趋势色混卡片底，不把红绿混成棕）
+            top, bot = min(yo, yc), max(yo, yc)
+            # 可选：按趋势轻染实体（影线不变）+ 一点发光（外扩 1px 低透明度趋势色）
             body_col = col
             if trend_paint and trend:
                 t = trend["trend"][i]
-                if t == 1:
-                    body_col = mix(C_UP, CARD_BG, 0.55)[:3]
-                elif t == -1:
-                    body_col = mix(C_DOWN, CARD_BG, 0.55)[:3]
+                if t == 1 or t == -1:
+                    tc = C_UP if t == 1 else C_DOWN
+                    body_col = mix(tc, CARD_BG, 0.55)[:3]
+                    d.rectangle(((cx - cw / 2 - 1) * SS, (top - 1) * SS,
+                                 (cx + cw / 2 + 1) * SS, (max(bot, top + 1) + 1) * SS),
+                                fill=tc + (52,))
             d.line((cx * SS, yh * SS, cx * SS, yl * SS), fill=col + (255,), width=1)
-            top, bot = min(yo, yc), max(yo, yc)
             d.rectangle(((cx - cw / 2) * SS, top * SS, (cx + cw / 2) * SS,
                          max(bot, top + 1) * SS), fill=body_col + (255,))
 
@@ -2373,20 +2381,21 @@ def _draw_chart(img, d, state, x, y, w, h):
                                fill=c, width=max(1, int(1.0 * SS)))
                     prev_pt = pt
 
-        # ② ALMA 中/长均线（可选，极细低对比）
+        # ② ALMA 中/长均线（可选，极细 + 轻发光）
         if show_alma and trend:
             if LIGHT:
-                alg_cols = (("alma_med", (150, 165, 172)), ("alma_long", (125, 138, 158)))
+                alg_cols = (("alma_med", (128, 148, 158)), ("alma_long", (110, 124, 150)))
             else:
-                alg_cols = (("alma_med", (104, 120, 126)), ("alma_long", (120, 112, 140)))
+                alg_cols = (("alma_med", (132, 154, 164)), ("alma_long", (144, 132, 172)))
             for nm, acol in alg_cols:
                 mpts = []
                 for i, v in enumerate(trend.get(nm) or []):
                     if v is not None and i < n:
                         mpts.append((x + i * bw + bw / 2, y + h - (v - lo) / rng * h))
                 if len(mpts) >= 2:
-                    d.line([(px * SS, py * SS) for px, py in mpts],
-                           fill=acol + (255,), width=max(1, int(1.0 * SS)))
+                    seg = [(px * SS, py * SS) for px, py in mpts]
+                    d.line(seg, fill=acol + (46,), width=max(2, int(3.4 * SS)))   # 轻发光底
+                    d.line(seg, fill=acol + (255,), width=max(1, int(1.0 * SS)))  # 细线本体
 
         # MA 均线（5/25/250）
         _ma_cols = {
@@ -2417,11 +2426,11 @@ def _draw_chart(img, d, state, x, y, w, h):
         if show_trend and trend:
             _f_sig = font(F_MONO, 6)
             if LIGHT:
-                c_buy = (18, 132, 126)
-                c_sell = (92, 106, 100)
+                c_buy = (18, 128, 74)
+                c_sell = (192, 58, 52)
             else:
-                c_buy = (63, 208, 201)
-                c_sell = (150, 170, 158)
+                c_buy = (72, 200, 130)
+                c_sell = (240, 96, 88)
             _lab_h = 11
             _used = []                  # 已画标签的矩形，重叠就跳过（300 根时不糊成一片）
 
