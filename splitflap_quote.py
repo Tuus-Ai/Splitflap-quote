@@ -2169,7 +2169,10 @@ def _render(state: dict, scale: float) -> Image.Image:
         if sel:
             rrect(d, ((pad - 4) * SS, (wy - 7) * SS, (right + 4) * SS, (wy + 11) * SS),
                   r=7, fill=CARD_RAISE + (255,))
-        put(d, (pad, wy + 2), nm[:9], f_wn, TEXT if sel else C_TEXT2)
+        nm_txt = nm[:9]
+        put(d, (pad, wy + 2), nm_txt, f_wn, TEXT if sel else C_TEXT2)
+        nm_w = text_size(d, nm_txt, f_wn)[0] / SS
+        put(d, (pad + nm_w + 6, wy + 2), sym, f_ws, C_TEXT3)   # 代码紧跟名称
         q = wq.get(sym) or {}
         px, pct = q.get("price"), q.get("pct")
         if isinstance(pct, (int, float)):
@@ -2181,7 +2184,6 @@ def _render(state: dict, scale: float) -> Image.Image:
         put(d, (right, wy + 2), pct_txt, f_ws, pc, "rm")
         put(d, (right - 46, wy + 2), fmt_price(px), f_ws,
             pc if isinstance(pct, (int, float)) else C_TEXT3, "rm")
-        put(d, (right - 92, wy + 2), sym, f_ws, C_TEXT3, "rm")
         wy += WATCH_H
 
     # ---------------- 页脚 ----------------
