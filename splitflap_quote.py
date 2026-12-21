@@ -334,6 +334,14 @@ def fmt_price(v) -> str:
     return f"{v:.2f}" if abs(v) >= 10 else f"{v:.3f}"
 
 
+def chg_text(px, prev) -> str:
+    """涨跌额（指数即点数），小数位跟价格对齐；数据不全返回空串。"""
+    if not isinstance(px, (int, float)) or not isinstance(prev, (int, float)):
+        return ""
+    c = px - prev
+    return f"{c:+.2f}" if abs(px) >= 10 else f"{c:+.3f}"
+
+
 def _sina_us_symbol(symbol: str) -> str | None:
     """腾讯代码 → 新浪美股代码。usAAPL.OQ → AAPL；usIXIC → .IXIC。"""
     s = symbol.upper()
@@ -1222,7 +1230,8 @@ class QuoteWidget:
         px = info.get("price")
         pct = info.get("pct")
         if isinstance(px, (int, float)) and isinstance(pct, (int, float)):
-            return f"{name} {px:.2f} {pct:+.2f}%"
+            chg = chg_text(px, info.get("prev"))
+            return " ".join(x for x in (name, fmt_price(px), chg, f"{pct:+.2f}%") if x)
         return name
 
     def _quit(self):
@@ -1662,9 +1671,11 @@ class QuoteWidget:
         px = info.get("price")
         pct = info.get("pct")
         if name and isinstance(px, (int, float)) and isinstance(pct, (int, float)):
-            self.root.title(f"{name} {px:.2f} {pct:+.2f}%")
+            chg = chg_text(px, info.get("prev"))
+            txt = " ".join(x for x in (name, fmt_price(px), chg, f"{pct:+.2f}%") if x)
+            self.root.title(txt)
             if self._tray is not None:
-                self._tray.title = f"{name} {px:.2f} {pct:+.2f}%"
+                self._tray.title = txt
 
     def _on_fetch_err(self):
         self.err = "行情获取失败"
@@ -1814,6 +1825,7 @@ class QuoteWidget:
 
         px_txt = fmt(px)
         pct_txt = f"{pct:+.2f}%" if isinstance(pct, (int, float)) else "--"
+        chg_txt = chg_text(px, info.get("prev"))
         stats = [("昨收", fmt(info.get("prev"))), ("今开", fmt(info.get("open"))),
                  ("最高", fmt(info.get("high"))), ("最低", fmt(info.get("low")))]
         st, stc = market_state(self.symbol, dt.datetime.now())
@@ -1852,7 +1864,7 @@ class QuoteWidget:
 
         return {
             "name": name, "code": code.lstrip(".").upper(),
-            "price_txt": px_txt, "pct_txt": pct_txt, "price_color": col,
+            "price_txt": px_txt, "pct_txt": pct_txt, "chg_txt": chg_txt, "price_color": col,
             "currency": currency_label(self.symbol, code),
             "stats": stats, "state": st, "state_color": stc_rgb,
             "periods": PERIODS, "period": self.period,
@@ -2111,6 +2123,9 @@ def _render(state: dict, scale: float) -> Image.Image:
                            cell_w, cell_h, gap=3, dec_color=dec_c)
     f_pct = font(F_MONO, 16)
     put(d, (right, py + cell_h / 2), state["pct_txt"], f_pct, state["price_color"], "rm")
+    if state.get("chg_txt"):
+        put(d, (right, py + cell_h / 2 + 20), state["chg_txt"], font(F_MONO, 9),
+            state["price_color"], "rm")
     put(d, (pad + 1 + price_w + 8, py + cell_h - 4),
         state.get("currency", "CNY"), font(F_MONO, 8), C_TEXT3)
 
@@ -2189,11 +2204,7 @@ def _render(state: dict, scale: float) -> Image.Image:
         else:
             pc = C_TEXT3
             pct_txt = "--"
-        if isinstance(px, (int, float)) and isinstance(prev, (int, float)):
-            chg = px - prev
-            chg_txt = f"{chg:+.2f}" if abs(px) >= 10 else f"{chg:+.3f}"
-        else:
-            chg_txt = "--"
+        chg_txt = chg_text(px, prev) or "--"
         put(d, (right, wy + 2), pct_txt, f_ws, pc, "rm")
         put(d, (right - 42, wy + 2), chg_txt, f_ws, pc, "rm")
         put(d, (right - 84, wy + 2), fmt_price(px), f_ws,

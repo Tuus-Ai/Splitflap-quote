@@ -305,7 +305,7 @@ def tray(s):
     d.text((66, 142), "只留一个图标", font=F(24), fill=(120, 120, 128), anchor="lm")
     # 右侧：悬浮提示 + 头像
     st = s.state()
-    tip = f"{st['name']} {st['price_txt']} {st['pct_txt']}"
+    tip = " ".join(x for x in (st["name"], st["price_txt"], st.get("chg_txt", ""), st["pct_txt"]) if x)
     ft = F(23, True)
     tw = d.textlength(tip, font=ft) + 40
     av_x = W - 96
