@@ -1342,10 +1342,11 @@ class QuoteWidget:
         bw = tw + 16
         bx = min(max(px - bw / 2, x), x2 - bw) * self.k
         by = (y + 4) * self.k
-        cr_bub = "#ffffff" if LIGHT else "#3a3a40"
+        # 去描边后只靠底色区分 —— 浅色下白底和卡片底(245)几乎一样，用浅灰拉开一点
+        cr_bub = "#e8e8ec" if LIGHT else "#3a3a40"
         cr_txt = "#1e1e23" if LIGHT else "#e8edf3"
         c.create_rectangle(bx, by, bx + bw * self.k, by + 19 * self.k,
-                           fill=cr_bub, outline="#8b95a3", tags="crosshair")
+                           fill=cr_bub, outline=cr_bub, tags="crosshair")
         c.create_text(bx + bw * self.k / 2, by + 9.5 * self.k, text=txt,
                       fill=cr_txt, font=f, tags="crosshair")
 
@@ -2256,7 +2257,7 @@ def _crosshair(img, d, state, x, y, w, h, pts, fmt):
     bx = min(max(px - bw / 2, x), x + w - bw)
     by = y + 4
     rrect(d, (bx * SS, by * SS, (bx + bw) * SS, (by + 19) * SS), r=5,
-          fill=(58, 58, 64, 255), outline=(255, 255, 255, 30))
+          fill=(58, 58, 64, 255))
     put(d, (bx + bw / 2, by + 9.5), txt, f, TEXT, "mm")
 
 
