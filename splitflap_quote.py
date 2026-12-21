@@ -188,15 +188,27 @@ WATCH_H = 21                                       # 自选行高
 WATCH_ROWS = 3                                     # 自选一次显示几行
 WATCH_MAX = 20                                     # 自选最多存多少只
 
-# 单文件版：配置写在 exe 同级目录；源码运行时写在用户目录
+# 配置固定写到用户目录（跟 exe 放哪无关：更新/挪动 exe 或关机清理 Downloads 都不丢自选）
+APP_NAME = "Splitflap-quote"
+
+
 def _cfg_dir() -> Path:
-    if getattr(sys, "frozen", False):
-        return Path(sys.executable).parent
-    return Path(os.environ.get("LOCALAPPDATA") or (Path.home() / ".local" / "state")) / "StockQuoteWidget"
+    base = os.environ.get("LOCALAPPDATA") or (Path.home() / ".local" / "state")
+    return Path(base) / APP_NAME
 
 
 def _cfg_file() -> Path:
     return _cfg_dir() / "watchlist.json"
+
+
+def _legacy_cfg_files() -> list[Path]:
+    r"""旧版本的 watchlist.json 位置：exe 同级目录 / %LOCALAPPDATA%\StockQuoteWidget。"""
+    out = []
+    if getattr(sys, "frozen", False):
+        out.append(Path(sys.executable).parent / "watchlist.json")
+    base = os.environ.get("LOCALAPPDATA") or (Path.home() / ".local" / "state")
+    out.append(Path(base) / "StockQuoteWidget" / "watchlist.json")
+    return out
 
 
 DEFAULT_WATCH = [
@@ -746,25 +758,45 @@ def compute_axis_ticks(period, series, kline):
     return out
 
 
-def load_watch() -> list[tuple[str, str]]:
+def _read_watch(path: Path) -> list[tuple[str, str]] | None:
     try:
-        data = json.loads(_cfg_file().read_text(encoding="utf-8"))
-        items = [(w["s"], w["n"]) for w in data if w.get("s")]
+        data = json.loads(path.read_text(encoding="utf-8"))
+        items = [(w["s"], w["n"]) for w in data if isinstance(w, dict) and w.get("s")]
+        return items or None
+    except Exception:
+        return None
+
+
+def load_watch() -> list[tuple[str, str]]:
+    cur = _cfg_file()
+    if cur.exists():
+        items = _read_watch(cur)
         if items:
             return items
-    except Exception:
-        pass
+    for old in _legacy_cfg_files():          # 从旧位置迁移（只迁一次）
+        if old == cur or not old.exists():
+            continue
+        items = _read_watch(old)
+        if items:
+            save_watch(items)
+            return items
     return list(DEFAULT_WATCH)
 
 
-def save_watch(items: list[tuple[str, str]]) -> None:
+def save_watch(items: list[tuple[str, str]]) -> bool:
+    """原子写入（先写 .tmp 再替换），关机/崩溃时不会留下半截文件。"""
     try:
         _cfg_dir().mkdir(parents=True, exist_ok=True)
-        _cfg_file().write_text(
+        target = _cfg_file()
+        tmp = target.with_suffix(".json.tmp")
+        tmp.write_text(
             json.dumps([{"s": s, "n": n} for s, n in items], ensure_ascii=False, indent=1),
             encoding="utf-8")
-    except Exception:
-        pass
+        os.replace(tmp, target)
+        return True
+    except Exception as exc:
+        print(f"[widget] 保存自选失败: {exc}", file=sys.stderr)
+        return False
 
 
 def currency_label(symbol: str, code: str) -> str:
@@ -1144,6 +1176,7 @@ class QuoteWidget:
         return name
 
     def _quit(self):
+        save_watch(self.watch)
         if self._tray is not None:
             try:
                 self._tray.stop()
@@ -1279,14 +1312,21 @@ class QuoteWidget:
             self._set_notice(f"自选已满（{WATCH_MAX} 只）")
             return
         self.watch.append((sym, nm))
-        save_watch(self.watch)
+        if not save_watch(self.watch):
+            self.watch.pop()
+            self._set_notice("自选保存失败（权限/磁盘）")
+            return
         self._reveal_watch(len(self.watch) - 1)
         self.notice = ""
         self.draw()
 
     def _remove_current(self):
-        self.watch = [(s, n) for s, n in self.watch if s != self.symbol]
-        save_watch(self.watch)
+        old = self.watch
+        self.watch = [(s, n) for s, n in old if s != self.symbol]
+        if not save_watch(self.watch):
+            self.watch = old
+            self._set_notice("自选保存失败（权限/磁盘）")
+            return
         max_off = max(0, len(self.watch) - WATCH_ROWS)
         self.watch_off = max(0, min(self.watch_off, max_off))
         self.draw()

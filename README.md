@@ -264,7 +264,7 @@ python tools/make_readme_assets.py
 - **美股 5 日分时粒度较粗**：只有 5 分钟 K（每天 78 个点），因为新浪只提供这个粒度。
 - **美股没有盘前 / 盘后的真实分时数据**，只有常规交易时段。
 - **字体路径硬编码**在源码里（微软雅黑、Segoe UI、Consolas）。换系统或精简版 Windows 可能缺字体，会回退到默认字体。
-- **自选列表**存在 exe 同目录的 `watchlist.json`（源码运行时在 `%LOCALAPPDATA%\StockQuoteWidget\`），最多 20 只；改文件后用右键菜单「重新加载自选」。
+- **自选列表**存在 `%LOCALAPPDATA%\Splitflap-quote\watchlist.json`（固定用户目录，更新/挪动 exe、关机清理下载目录都不会丢；旧版放在 exe 同目录或 `StockQuoteWidget` 下的会自动迁移），最多 20 只；改文件后用右键菜单「重新加载自选」。
 - **趋势信号**仅为基于价格变化与 ALMA 平滑的指标演示，不构成任何投资建议。
 
 ---
