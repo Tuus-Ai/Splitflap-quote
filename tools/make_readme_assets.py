@@ -62,36 +62,37 @@ def canvas(w, h, color=BG):
     return img, d
 
 
-def code_wall(img, alpha=62):
-    """左侧低透明度代码墙（内容模板封面的风格）。"""
+def code_wall(img, color=(205, 214, 232), alpha=62):
+    """整张铺满低透明度代码（多列平铺，不留空边）。"""
     W, H = img.size
     lines = [ln.rstrip() for ln in SRC.read_text(encoding="utf-8").splitlines()
              if ln.strip() and not ln.strip().startswith("#")
              and ln.strip().isascii() and 8 < len(ln.strip()) <= 72]
     layer = Image.new("RGBA", (W, H), (0, 0, 0, 0))
     d = ImageDraw.Draw(layer)
-    y, i = 16, 0
-    while y < H - 8:
-        d.text((22, y), lines[i % len(lines)], font=M(12), fill=(205, 214, 232, alpha))
-        y += 21
-        i += 1
+    f = M(12)
+    col_w = 468
+    col = 0
+    x = 22
+    while x < W:
+        y, i = 14, col * 37
+        while y < H - 8:
+            d.text((x, y), lines[i % len(lines)], font=f, fill=color + (alpha,))
+            y += 21
+            i += 1
+        col += 1
+        x += col_w
     layer = layer.filter(ImageFilter.GaussianBlur(0.6))
-    mask = Image.new("L", (W, H), 0)
-    md = ImageDraw.Draw(mask)
-    for x in range(W):
-        a = 255 if x < W * 0.33 else (0 if x > W * 0.6 else int((W * 0.6 - x) / (W * 0.27) * 255))
-        md.line((x, 0, x, H), fill=a)
-    layer.putalpha(ImageChops.multiply(layer.getchannel("A"), mask))
     return Image.alpha_composite(img.convert("RGBA"), layer).convert("RGB")
 
 
-def glow(img, cx, cy, r=230, alpha=115):
+def glow(img, cx, cy, r=230, alpha=115, color=PURPLE_DARK):
     W, H = img.size
     g = Image.new("RGBA", (W, H), (0, 0, 0, 0))
     gd = ImageDraw.Draw(g)
     for k in range(3):
         rr = r - k * 22
-        gd.ellipse((cx - rr, cy - rr, cx + rr, cy + rr), fill=PURPLE_DARK + (alpha // (k + 2),))
+        gd.ellipse((cx - rr, cy - rr, cx + rr, cy + rr), fill=color + (alpha // (k + 2),))
     return Image.alpha_composite(img.convert("RGBA"),
                                  g.filter(ImageFilter.GaussianBlur(105))).convert("RGB")
 
@@ -141,22 +142,43 @@ class Shot:
 
 
 # ================================================================ 各图
-def hero(s):
-    """登机牌特写：只有招牌元素，没有上下无关内容。"""
-    tag = s.capsule()
-    W, H = 1280, 520
-    img, d = canvas(W, H)
-    img = code_wall(img)
-    img = glow(img, 300, 270)
+def _hero_half(tag, light, W, H):
+    """单主题半边：铺满代码 + 登机牌 + 标题。"""
+    bg = (243, 244, 247) if light else BG
+    img, _ = canvas(W, H, bg)
+    img = code_wall(img, (44, 50, 64) if light else (205, 214, 232), 38 if light else 60)
+    if light:
+        img = glow(img, W - 320, 260, r=260, alpha=60, color=(170, 150, 230))
+    else:
+        img = glow(img, 320, 260)
     d = ImageDraw.Draw(img)
-    # 登机牌居中偏上，放大
     k = 1.9
     big = tag.resize((int(tag.width * k), int(tag.height * k)), Image.LANCZOS)
     img.paste(big, ((W - big.width) // 2, 92), big)
     d.text((W // 2, 92 + big.height + 46), "Splitflap-quote",
-           font=F(60, True), fill=TEXT, anchor="mm")
+           font=F(60, True), fill=(28, 30, 36) if light else TEXT, anchor="mm")
     d.text((W // 2, 92 + big.height + 104), "把行情钉在桌面角落 · 价格像机场登机牌一样翻",
-           font=F(26), fill=MUTED, anchor="mm")
+           font=F(26), fill=(96, 104, 118) if light else MUTED, anchor="mm")
+    return img
+
+
+def hero(s):
+    """登机牌特写：左半深色、右半浅色，中间一道斜线，背景铺满代码。"""
+    W, H = 1280, 520
+    st = s.state()                      # 同一次快照，两半价格数字一致
+    s.theme(False)
+    dark = _hero_half(s.m.render_shrunk(scale=1.5, state=st), False, W, H)
+    s.theme(True)
+    light = _hero_half(s.m.render_shrunk(scale=1.5, state=st), True, W, H)
+    s.theme(False)
+    # 斜线：上边 W*0.57 → 下边 W*0.43，左边深色、右边浅色
+    xt, xb = int(W * 0.57), int(W * 0.43)
+    mask = Image.new("L", (W, H), 0)
+    ImageDraw.Draw(mask).polygon([(0, 0), (xt, 0), (xb, H), (0, H)], fill=255)
+    img = Image.composite(dark, light, mask).convert("RGBA")
+    ov = Image.new("RGBA", (W, H), (0, 0, 0, 0))
+    ImageDraw.Draw(ov).line([(xt, 0), (xb, H)], fill=(140, 144, 156, 220), width=2)
+    img = Image.alpha_composite(img, ov).convert("RGB")
     img.save(OUT / "hero.png")
     print("saved hero.png", img.size)
 
