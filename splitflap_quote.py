@@ -2158,8 +2158,10 @@ def _draw_chart(img, d, state, x, y, w, h):
             vpts = [(x + i * w / (n - 1), y + h - (v - lo) / rng * h)
                     for i, v in enumerate(vw) if v is not None]
             if len(vpts) >= 2:
+                # 均线退到辅助位置：浅色 #4A6FA5 / 深色 #6B9BD2，比主行情线细，透明度略降
+                vw_col = (74, 111, 165, 200) if LIGHT else (107, 155, 210, 200)
                 d.line([(p[0] * SS, p[1] * SS) for p in vpts],
-                       fill=C_TEXT3 + (255,), width=max(1, int(1.2 * SS)))
+                       fill=vw_col, width=max(1, int(1.3 * SS)))
             last_vw = next((v for v in reversed(vw) if v is not None), None)
             if last_vw is not None:
                 # 图表右上角极小均价（不额外占空间）
