@@ -164,6 +164,7 @@ class Shot:
         q.watch = [("sh000001", "上证指数"), ("sz399001", "深证成指"),
                    ("sz399006", "创业板指")]
         q.watch_off = 0
+        q._watch_q.update(w.fetch_quotes([s for s, _ in q.watch]))
         self.root.update_idletasks()
         st = q._build_state()
         if crosshair:

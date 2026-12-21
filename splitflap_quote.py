@@ -294,6 +294,46 @@ def fetch_quote(symbol: str) -> dict | None:
     return None
 
 
+def fetch_quotes(symbols: list[str]) -> dict:
+    """批量实时行情（一次请求）：返回 {原 symbol: info}，自选列表用。"""
+    qmap = {}
+    for sym in symbols:
+        q = _quote_sym(_norm_symbol(sym))
+        qmap.setdefault(q, []).append(sym)
+    if not qmap:
+        return {}
+    try:
+        raw = http("https://qt.gtimg.cn/q=" + ",".join(qmap), "gbk")
+    except Exception:
+        return {}
+    out = {}
+    for line in raw.strip().split("\n"):
+        if '="' not in line:
+            continue
+        key = line.split("=", 1)[0].strip()
+        if key.startswith("v_"):
+            key = key[2:]
+        p = line.split('"')[1].split("~")
+        if len(p) < 40 or not p[3]:
+            continue
+        info = {
+            "symbol": key, "name": p[1], "code": p[2],
+            "price": _f(p[3]), "prev": _f(p[4]), "open": _f(p[5]),
+            "pct": _f(p[32]), "high": _f(p[33]), "low": _f(p[34]),
+            "amount": _f(p[37]), "turnover": _f(p[38]),
+            "time": p[30], "trade": _f(p[6]),
+        }
+        for orig in qmap.get(key, ()):
+            out[orig] = info
+    return out
+
+
+def fmt_price(v) -> str:
+    if not isinstance(v, (int, float)):
+        return "--"
+    return f"{v:.2f}" if abs(v) >= 10 else f"{v:.3f}"
+
+
 def _sina_us_symbol(symbol: str) -> str | None:
     """腾讯代码 → 新浪美股代码。usAAPL.OQ → AAPL；usIXIC → .IXIC。"""
     s = symbol.upper()
@@ -897,6 +937,7 @@ class QuoteWidget:
         self._drag_off = (0, 0)
         self._pos = [0, 0]                  # 自己跟踪的窗口位置（winfo 可能滞后）
         self._cache = {}                # symbol -> (info, series, kline, prec, ts) 行情缓存
+        self._watch_q = {}              # 自选行情缓存：symbol -> info（价格/涨跌幅）
         self.kcount = 80                # K线显示根数（滚轮缩放）
         self.kline_full = []            # K线全量（300 根），显示时按 kcount 切片
         self.watch_off = 0              # 自选滚动偏移（显示 3 个，滚轮翻页）
@@ -978,6 +1019,7 @@ class QuoteWidget:
         # 去标题栏生效后再显示，避免闪一帧白框
         root.after(120, self._show)
         self.refresh()
+        self._refresh_watch_quotes()
         root.after(REFRESH_MS, self._tick)
         root.after(400, self._poll_show)
         root.after(600, self._poll_outside_click)
@@ -1561,6 +1603,32 @@ class QuoteWidget:
         except Exception:
             self.root.after(0, self._on_fetch_err)
 
+    def _refresh_watch_quotes(self):
+        """后台批量拉自选实时行情（价格 / 涨跌幅），回主线程更新并重绘。"""
+        syms = [s for s, _ in self.watch]
+        if not syms:
+            return
+
+        def work():
+            out = fetch_quotes(syms)
+            if out:
+                self.root.after(0, lambda: self._on_watch_quotes(out))
+
+        threading.Thread(target=work, daemon=True).start()
+
+    def _on_watch_quotes(self, out):
+        self._watch_q.update(out)
+        # 顺便把自选里过期的名称刷新一下
+        changed = False
+        for i, (s, n) in enumerate(self.watch):
+            nm = (out.get(s) or {}).get("name")
+            if nm and nm != n:
+                self.watch[i] = (s, nm)
+                changed = True
+        if changed:
+            save_watch(self.watch)
+        self.draw()
+
     def _on_fetch_ok(self, sym, period, info, series, kline, prec, kline_full, vwap=None):
         if sym != self.symbol or period != self.period:
             return                      # 用户已经切走，丢弃
@@ -1570,6 +1638,7 @@ class QuoteWidget:
         if kline_full:
             self.kline_full = kline_full
         self.err = ""
+        self._watch_q[sym] = info
         self._chart_pts, self._chart_labels = compute_chart(
             period, series, prec, kline)
         for i, (s, n) in enumerate(self.watch):
@@ -1633,6 +1702,7 @@ class QuoteWidget:
             pass
         else:
             self.refresh()
+        self._refresh_watch_quotes()
         self.root.after((300000 if closed else REFRESH_MS), self._tick)
 
     def _poll_outside_click(self):
@@ -1781,6 +1851,7 @@ class QuoteWidget:
             "chart_kind": kind, "minute": minute, "kline": kline, "prec": prec,
             "chart_tail": tail, "watch": self.watch, "symbol": self.symbol,
             "watch_off": self.watch_off, "notice": self.notice,
+            "watch_q": self._watch_q,
             "vwap": self.vwap if self.period == "min" else [],
             "trend": trend, "show_trend": self.show_trend,
             "trend_paint": self.trend_paint, "show_alma": self.show_alma,
@@ -2091,6 +2162,7 @@ def _render(state: dict, scale: float) -> Image.Image:
 
     f_wn = font_cjk(9, bold=True)
     f_ws = font(F_MONO, 7)
+    wq = state.get("watch_q") or {}
     wy = ly + 26
     for sym, nm in vis:
         sel = sym == state["symbol"]
@@ -2098,7 +2170,18 @@ def _render(state: dict, scale: float) -> Image.Image:
             rrect(d, ((pad - 4) * SS, (wy - 7) * SS, (right + 4) * SS, (wy + 11) * SS),
                   r=7, fill=CARD_RAISE + (255,))
         put(d, (pad, wy + 2), nm[:9], f_wn, TEXT if sel else C_TEXT2)
-        put(d, (right, wy + 2), sym, f_ws, C_TEXT3, "rm")
+        q = wq.get(sym) or {}
+        px, pct = q.get("price"), q.get("pct")
+        if isinstance(pct, (int, float)):
+            pc = C_TEXT3 if pct == 0 else (C_UP if pct > 0 else C_DOWN)
+            pct_txt = f"{pct:+.2f}%"
+        else:
+            pc = C_TEXT3
+            pct_txt = "--"
+        put(d, (right, wy + 2), pct_txt, f_ws, pc, "rm")
+        put(d, (right - 46, wy + 2), fmt_price(px), f_ws,
+            pc if isinstance(pct, (int, float)) else C_TEXT3, "rm")
+        put(d, (right - 92, wy + 2), sym, f_ws, C_TEXT3, "rm")
         wy += WATCH_H
 
     # ---------------- 页脚 ----------------
