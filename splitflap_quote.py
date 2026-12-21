@@ -184,6 +184,8 @@ PAD = 16
 CHART_BOX = (PAD + 4, 229, W - PAD - 4, 371)     # 走势图区域
 WATCH_Y0 = 411                                     # 自选第一行文字中心 y
 WATCH_H = 21                                       # 自选行高
+WATCH_ROWS = 3                                     # 自选一次显示几行
+WATCH_MAX = 20                                     # 自选最多存多少只
 
 # 单文件版：配置写在 exe 同级目录；源码运行时写在用户目录
 def _cfg_dir() -> Path:
@@ -740,6 +742,7 @@ class QuoteWidget:
         self.kcount = 80                # K线显示根数（滚轮缩放）
         self.kline_full = []            # K线全量（300 根），显示时按 kcount 切片
         self.watch_off = 0              # 自选滚动偏移（显示 3 个，滚轮翻页）
+        self.notice = ""               # 临时提示（如「已在自选」/「自选已满」）
         self.shrunk = 0                 # 缩小态：0=正常，1=左 2=右 3=上 4=下
         # 布局命中区域（逻辑坐标，与渲染层 render() 严格对齐）
         #   搜索框 y 14~44；周期分段控件 y 193~221，5 段；自选 y ~445+
@@ -797,6 +800,9 @@ class QuoteWidget:
         self.canvas.bind("<Motion>", self._on_motion)
         self.canvas.bind("<Leave>", lambda _e: self._clear_crosshair())
         self.canvas.bind("<MouseWheel>", self._on_wheel)
+        # 上下键翻自选（输入框有焦点时由 _sugg_up/_sugg_down 接管）
+        root.bind("<Up>", lambda _e: self._watch_key(-1))
+        root.bind("<Down>", lambda _e: self._watch_key(1))
 
         self._tray = None          # pystray 图标实例
         self._prev_lbutton = False  # 上一轮左键状态（做按下沿检测）
@@ -1017,6 +1023,9 @@ class QuoteWidget:
         m.add_command(label="切换亮色/暗色", command=self._toggle_theme)
         m.add_command(label="把当前股票加入自选", command=self._add_watch)
         m.add_command(label="把当前股票移出自选", command=self._remove_current)
+        m.add_command(label=f"编辑 watchlist.json（共 {len(self.watch)} 只）",
+                      command=self._edit_watchfile)
+        m.add_command(label="重新加载自选", command=self._reload_watch)
         m.add_command(label="最小化到托盘", command=self._minimize_to_tray)
         m.add_separator()
         m.add_command(label="退出", command=self._quit)
@@ -1033,18 +1042,85 @@ class QuoteWidget:
         self.root.configure(bg=self._key)
         self.draw()
 
+    def _watch_key(self, delta: int):
+        """上下键翻自选。编辑中不动（输入框的 ▲▼ 是选候选）。"""
+        if self.edit_mode or self.shrunk:
+            return
+        self._scroll_watch(delta)
+
+    def _scroll_watch(self, delta: int):
+        """自选列表滚动 delta 行（显示 WATCH_ROWS 行，存 WATCH_MAX 只）。"""
+        n = len(self.watch)
+        max_off = max(0, n - WATCH_ROWS)
+        new_off = max(0, min(max_off, self.watch_off + delta))
+        if new_off != self.watch_off:
+            self.watch_off = new_off
+            self.notice = ""
+            self.draw()
+
+    def _reveal_watch(self, idx: int):
+        """把第 idx 项滚进可见区。"""
+        if idx < 0:
+            return
+        if idx < self.watch_off:
+            self.watch_off = idx
+        elif idx >= self.watch_off + WATCH_ROWS:
+            self.watch_off = max(0, idx - WATCH_ROWS + 1)
+
+    def _set_notice(self, text: str, ms: int = 1800):
+        """顶部临时提示（1.8 秒后自动清掉）。"""
+        self.notice = text
+        self.draw()
+
+        def clear():
+            if self.notice == text:
+                self.notice = ""
+                self.draw()
+
+        self.root.after(ms, clear)
+
+    def _edit_watchfile(self):
+        """用系统默认程序打开 watchlist.json（重度用户入口）。"""
+        try:
+            save_watch(self.watch)
+            os.startfile(str(_cfg_file()))
+        except Exception as exc:
+            print(f"[widget] 打开 watchlist.json 失败: {exc}", file=sys.stderr)
+
+    def _reload_watch(self):
+        """从磁盘重新读取自选（外部改完文件后不用重启）。"""
+        self.watch = load_watch()
+        self.watch_off = 0
+        self.draw()
+
     def _add_watch(self):
-        """把当前正在显示的股票加进自选（无需再输入一次代码）。"""
+        """把当前正在显示的标的加入自选。
+
+        - 已在列表里（可能在滚动区看不到）→ 滚到它并提示
+        - 已满 WATCH_MAX 只 → 提示，不加
+        - 否则追加到末尾并滚过去（不挤掉前面的）
+        """
         sym = self.symbol
         nm = (self.info or {}).get("name") or sym
-        if all(s != sym for s, _ in self.watch):
-            self.watch.insert(0, (sym, nm))      # 插到最前，立刻可见
-            save_watch(self.watch)
+        idx = next((i for i, (s, _) in enumerate(self.watch) if s == sym), -1)
+        if idx >= 0:
+            self._reveal_watch(idx)
+            self._set_notice("已在自选")
+            return
+        if len(self.watch) >= WATCH_MAX:
+            self._set_notice(f"自选已满（{WATCH_MAX} 只）")
+            return
+        self.watch.append((sym, nm))
+        save_watch(self.watch)
+        self._reveal_watch(len(self.watch) - 1)
+        self.notice = ""
         self.draw()
 
     def _remove_current(self):
         self.watch = [(s, n) for s, n in self.watch if s != self.symbol]
         save_watch(self.watch)
+        max_off = max(0, len(self.watch) - WATCH_ROWS)
+        self.watch_off = max(0, min(self.watch_off, max_off))
         self.draw()
 
     # ------------------------------------------------ 模糊搜索
@@ -1180,14 +1256,15 @@ class QuoteWidget:
             return
         # 自选区点击 → 换股（整行高度都可点，用四舍五入到最近行）
         if ly >= WATCH_Y0 - 10:
-            n = len(self.watch[:3])
+            n = len(self.watch)
             if n:
                 row = int((ly - WATCH_Y0 + WATCH_H / 2) // WATCH_H)
-                if 0 <= row < n:
+                idx = self.watch_off + row
+                if 0 <= row < WATCH_ROWS and idx < n:
                     self.edit_mode = False
                     self._hide_sugg()
                     self.root.focus_set()
-                    self.switch_to(self.watch[row][0])
+                    self.switch_to(self.watch[idx][0])
                     return
         # 其它地方 → 收起输入框（不再切换精简模式，避免「点一下卡片就消失」）
         self.edit_mode = False
@@ -1402,10 +1479,14 @@ class QuoteWidget:
         self.refresh()
 
     def _on_wheel(self, e):
-        """滚轮：自选区滚动列表；图表区对 K 线缩放。"""
+        """滚轮：自选区翻页；图表区 K 线缩放。"""
         if self.shrunk:
             return
         lx, ly = e.x / self.k, e.y / self.k
+        # 自选区滚轮 → 翻自选（3 行可见，可存 20 只）
+        if ly >= WATCH_Y0 - 12:
+            self._scroll_watch(1 if e.delta < 0 else -1)
+            return
         # 图表区滚轮 → K 线缩放
         if self.period in ("min", "d5"):
             return
@@ -1482,6 +1563,7 @@ class QuoteWidget:
             "periods": PERIODS, "period": self.period,
             "chart_kind": kind, "minute": minute, "kline": kline, "prec": prec,
             "chart_tail": tail, "watch": self.watch, "symbol": self.symbol,
+            "watch_off": self.watch_off, "notice": self.notice,
             "crosshair": None, "footer": foot, "axis_ticks": axis_ticks,
             "ma5": ma5, "ma20": ma20, "ma60": ma60,
         }
@@ -1771,20 +1853,33 @@ def _render(state: dict, scale: float) -> Image.Image:
     # ---------------- 自选 ----------------
     ly = cy0 + chh + 18          # 分割线离 max/min 远一点（原来 +12 太挤）
     d.line((pad * SS, ly * SS, right * SS, ly * SS), fill=CARD_SEP, width=1)
+    watch = state["watch"]
+    n_watch = len(watch)
+    off = max(0, min(state.get("watch_off", 0), max(0, n_watch - WATCH_ROWS)))
+    vis = watch[off:off + WATCH_ROWS]
+
     put(d, (pad, ly + 13), "自选", font_cjk(8), C_TEXT3)
-    put(d, (right, ly + 13), "单击换股 · 右键增删", font_cjk(8), C_TEXT3, "rm")
+    notice = state.get("notice") or ""
+    if notice:
+        put(d, (right, ly + 13), notice, font_cjk(8), TEXT, "rm")
+    elif n_watch > WATCH_ROWS:
+        # 多于 3 只：显示「第几到第几 / 共几只」，提示可滚动
+        put(d, (right, ly + 13), f"{off + 1}-{off + len(vis)}/{n_watch}", font(F_MONO, 8),
+            C_TEXT3, "rm")
+    else:
+        put(d, (right, ly + 13), "单击换股 · 右键增删", font_cjk(8), C_TEXT3, "rm")
 
     f_wn = font_cjk(9, bold=True)
     f_ws = font(F_MONO, 7)
     wy = ly + 26
-    for sym, nm in state["watch"][:3]:
+    for sym, nm in vis:
         sel = sym == state["symbol"]
         if sel:
             rrect(d, ((pad - 4) * SS, (wy - 7) * SS, (right + 4) * SS, (wy + 11) * SS),
                   r=7, fill=CARD_RAISE + (255,))
         put(d, (pad, wy + 2), nm[:9], f_wn, TEXT if sel else C_TEXT2)
         put(d, (right, wy + 2), sym, f_ws, C_TEXT3, "rm")
-        wy += 21
+        wy += WATCH_H
 
     # ---------------- 页脚 ----------------
     put(d, (pad, H - 15), state["footer"], font_cjk(7.5), C_TEXT3)
