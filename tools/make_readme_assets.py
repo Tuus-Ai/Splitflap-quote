@@ -64,16 +64,27 @@ def canvas(w, h, color=BG):
     return img, d
 
 
-# 成图封面的关键词绿色（单一颜色，不再多色高亮）
-_CODE_DARK = (61, 220, 132, 165)
-_CODE_LIGHT = (28, 130, 78, 175)
+# 成图封面风格：普通代码灰，关键字/字符串绿色重点
+_KW_RE = re.compile(
+    r'("[^"\n]*"|\'[^\'\n]*\'|#[^\n]*|'
+    r'\b(?:def|class|if|elif|else|return|for|while|in|is|not|and|or|import|from|as|with|'
+    r'try|except|finally|lambda|None|True|False|pass|break|continue|raise|global|nonlocal|'
+    r'async|await|yield|del|assert)\b|\b\d+(?:\.\d+)?\b)')
+_KW = {"def", "class", "if", "elif", "else", "return", "for", "while", "in", "is", "not",
+       "and", "or", "import", "from", "as", "with", "try", "except", "finally", "lambda",
+       "None", "True", "False", "pass", "break", "continue", "raise", "global", "nonlocal",
+       "async", "await", "yield", "del", "assert"}
+
+# 深/浅：默认灰 / 注释暗灰 / 绿色重点
+_CODE_DARK = (150, 160, 180, 110), (88, 98, 114, 90), (70, 210, 140, 190)
+_CODE_LIGHT = (108, 116, 130, 135), (150, 156, 168, 105), (26, 138, 80, 200)
 KEY = (1, 2, 3)                     # 渲染层圆角外的色键，贴图时当透明处理
 
 
-def code_wall(img, light=False):
-    """整张铺满绿色代码（多列平铺，参考成图封面代码墙）。"""
+def code_wall(img, light=False, fade=None):
+    """整张铺满代码：普通行灰、关键字/字符串绿色重点；fade 区域压低透明度保证文字可读。"""
     W, H = img.size
-    col = _CODE_LIGHT if light else _CODE_DARK
+    c_def, c_com, c_hi = _CODE_LIGHT if light else _CODE_DARK
     lines = [ln.rstrip() for ln in SRC.read_text(encoding="utf-8").splitlines()
              if ln.strip() and ln.strip().isascii() and 8 < len(ln.strip()) <= 96]
     layer = Image.new("RGBA", (W, H), (0, 0, 0, 0))
@@ -85,12 +96,30 @@ def code_wall(img, light=False):
     while x < W:
         y, i = 12, c * 37
         while y < H - 8:
-            d.text((x, y), lines[i % len(lines)], font=f, fill=col)
+            pos = x
+            for part in _KW_RE.split(lines[i % len(lines)]):
+                if not part:
+                    continue
+                if part.startswith("#"):
+                    col = c_com
+                elif part.startswith('"') or part.startswith("'") or part in _KW \
+                        or part[0].isdigit():
+                    col = c_hi
+                else:
+                    col = c_def
+                d.text((pos, y), part, font=f, fill=col)
+                pos += d.textlength(part, font=f)
             y += 21
             i += 1
         c += 1
         x += col_w
     layer = layer.filter(ImageFilter.GaussianBlur(0.5))
+    if fade:
+        y0, y1 = fade
+        m = Image.new("L", (W, H), 255)
+        ImageDraw.Draw(m).rectangle((0, y0, W, y1), fill=28)
+        m = m.filter(ImageFilter.GaussianBlur(20))
+        layer.putalpha(ImageChops.multiply(layer.getchannel("A"), m))
     return Image.alpha_composite(img.convert("RGBA"), layer).convert("RGB")
 
 
@@ -165,16 +194,18 @@ def _hero_half(tag, light, W, H):
     """单主题半边：铺满代码 + 登机牌 + 标题。"""
     bg = (243, 244, 247) if light else BG
     img, _ = canvas(W, H, bg)
-    img = code_wall(img, light)
+    ty = 92 + tag.height + 46            # 标题中心
+    sy = 92 + tag.height + 104           # 副标题中心
+    img = code_wall(img, light, fade=(ty - 34, sy + 28))
     if light:
         img = glow(img, W - 320, 260, r=260, alpha=60, color=(170, 150, 230))
     else:
         img = glow(img, 320, 260)
     d = ImageDraw.Draw(img)
     paste_keyed(img, tag, ((W - tag.width) // 2, 92))
-    d.text((W // 2, 92 + tag.height + 46), "Splitflap-quote",
+    d.text((W // 2, ty), "Splitflap-quote",
            font=F(60, True), fill=(28, 30, 36) if light else TEXT, anchor="mm")
-    d.text((W // 2, 92 + tag.height + 104), "把行情钉在桌面角落 · 价格像机场登机牌一样翻",
+    d.text((W // 2, sy), "把行情钉在桌面角落 · 价格像机场登机牌一样翻",
            font=F(26), fill=(96, 104, 118) if light else MUTED, anchor="mm")
     return img
 
