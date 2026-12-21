@@ -966,7 +966,7 @@ class QuoteWidget:
         # 启动闪白框：先隐藏，等去标题栏 + 定位完成再显示
         root.withdraw()
         root.after(10, self._apply_borderless)
-        root.bind("<Map>", lambda _e: root.after(60, self._apply_borderless))
+        root.bind("<Map>", lambda _e: self._apply_borderless())   # 立刻去边框，别等 60ms 露白框
         self.k = max(1.0, root.winfo_fpixels("1i") / 96.0)
         root.geometry(f"{int(W * self.k)}x{int(H * self.k)}+0+0")
 
@@ -1016,6 +1016,7 @@ class QuoteWidget:
         self._prev_lbutton = False  # 上一轮左键状态（做按下沿检测）
         self._was_viewable = False  # 上一轮窗口是否可见（防止托盘恢复时误判）
         self._place()
+        self.draw()                     # 先把第一帧画出来，显示时不会是空白
         # 去标题栏生效后再显示，避免闪一帧白框
         root.after(120, self._show)
         self.refresh()
@@ -1026,9 +1027,11 @@ class QuoteWidget:
 
 
     def _show(self):
-        """延迟显示：此时去标题栏和定位都已生效，不会闪白框。"""
+        """延迟显示：此时去标题栏、定位、第一帧都已就绪。"""
         try:
             self.root.deiconify()
+            self._apply_borderless()
+            self.root.update_idletasks()
         except Exception:
             pass
 
