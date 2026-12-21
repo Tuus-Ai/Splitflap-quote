@@ -2256,9 +2256,11 @@ def _crosshair(img, d, state, x, y, w, h, pts, fmt):
     bw = tw + 16
     bx = min(max(px - bw / 2, x), x + w - bw)
     by = y + 4
-    rrect(d, (bx * SS, by * SS, (bx + bw) * SS, (by + 19) * SS), r=5,
-          fill=(58, 58, 64, 255))
-    put(d, (bx + bw / 2, by + 9.5), txt, f, TEXT, "mm")
+    # 跟 tk 实时气泡同一套配色（去描边后只靠底色区分）
+    bub_fill = (232, 232, 236, 255) if LIGHT else (58, 58, 64, 255)
+    bub_txt = "#1e1e23" if LIGHT else "#e8edf3"
+    rrect(d, (bx * SS, by * SS, (bx + bw) * SS, (by + 19) * SS), r=5, fill=bub_fill)
+    put(d, (bx + bw / 2, by + 9.5), txt, f, bub_txt, "mm")
 
 
 # ================================================================ 入口
