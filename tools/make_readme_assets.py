@@ -76,13 +76,13 @@ _KW = {"def", "class", "if", "elif", "else", "return", "for", "while", "in", "is
        "async", "await", "yield", "del", "assert"}
 
 # 深/浅：默认灰 / 注释暗灰 / 绿色重点
-_CODE_DARK = (150, 160, 180, 110), (88, 98, 114, 90), (70, 210, 140, 190)
-_CODE_LIGHT = (108, 116, 130, 135), (150, 156, 168, 105), (26, 138, 80, 200)
+_CODE_DARK = (150, 160, 180, 92), (88, 98, 114, 74), (70, 210, 140, 165)
+_CODE_LIGHT = (108, 116, 130, 112), (150, 156, 168, 88), (26, 138, 80, 172)
 KEY = (1, 2, 3)                     # 渲染层圆角外的色键，贴图时当透明处理
 
 
-def code_wall(img, light=False, fade=None):
-    """整张铺满代码：普通行灰、关键字/字符串绿色重点；fade 区域压低透明度保证文字可读。"""
+def code_wall(img, light=False):
+    """整张铺满代码：普通行灰、关键字/字符串绿色重点，全图统一透明度。"""
     W, H = img.size
     c_def, c_com, c_hi = _CODE_LIGHT if light else _CODE_DARK
     lines = [ln.rstrip() for ln in SRC.read_text(encoding="utf-8").splitlines()
@@ -114,12 +114,6 @@ def code_wall(img, light=False, fade=None):
         c += 1
         x += col_w
     layer = layer.filter(ImageFilter.GaussianBlur(0.5))
-    if fade:
-        y0, y1 = fade
-        m = Image.new("L", (W, H), 255)
-        ImageDraw.Draw(m).rectangle((0, y0, W, y1), fill=28)
-        m = m.filter(ImageFilter.GaussianBlur(20))
-        layer.putalpha(ImageChops.multiply(layer.getchannel("A"), m))
     return Image.alpha_composite(img.convert("RGBA"), layer).convert("RGB")
 
 
@@ -196,7 +190,7 @@ def _hero_half(tag, light, W, H):
     img, _ = canvas(W, H, bg)
     ty = 92 + tag.height + 46            # 标题中心
     sy = 92 + tag.height + 104           # 副标题中心
-    img = code_wall(img, light, fade=(ty - 34, sy + 28))
+    img = code_wall(img, light)          # 全图统一透明度，不做局部压暗
     if light:
         img = glow(img, W - 320, 260, r=260, alpha=60, color=(170, 150, 230))
     else:
