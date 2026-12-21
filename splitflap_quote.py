@@ -963,6 +963,10 @@ class QuoteWidget:
             root.attributes("-transparentcolor", self._key)
         except Exception as exc:
             print(f"[widget] 色键失败: {exc}", file=sys.stderr)
+        try:
+            root.attributes("-alpha", 0.0)      # 映射瞬间完全透明，杜绝白框闪一下
+        except Exception:
+            pass
         # 启动闪白框：先隐藏，等去标题栏 + 定位完成再显示
         root.withdraw()
         root.after(10, self._apply_borderless)
@@ -1032,6 +1036,7 @@ class QuoteWidget:
             self.root.deiconify()
             self._apply_borderless()
             self.root.update_idletasks()
+            self.root.attributes("-alpha", 1.0)   # 边框已去掉、首帧已画好，再一次性显示
         except Exception:
             pass
 
@@ -2177,15 +2182,21 @@ def _render(state: dict, scale: float) -> Image.Image:
         nm_w = text_size(d, nm_txt, f_wn)[0] / SS
         put(d, (pad + nm_w + 6, wy + 2), sym, f_ws, C_TEXT3)   # 代码紧跟名称
         q = wq.get(sym) or {}
-        px, pct = q.get("price"), q.get("pct")
+        px, pct, prev = q.get("price"), q.get("pct"), q.get("prev")
         if isinstance(pct, (int, float)):
             pc = C_TEXT3 if pct == 0 else (C_UP if pct > 0 else C_DOWN)
             pct_txt = f"{pct:+.2f}%"
         else:
             pc = C_TEXT3
             pct_txt = "--"
+        if isinstance(px, (int, float)) and isinstance(prev, (int, float)):
+            chg = px - prev
+            chg_txt = f"{chg:+.2f}" if abs(px) >= 10 else f"{chg:+.3f}"
+        else:
+            chg_txt = "--"
         put(d, (right, wy + 2), pct_txt, f_ws, pc, "rm")
-        put(d, (right - 46, wy + 2), fmt_price(px), f_ws,
+        put(d, (right - 42, wy + 2), chg_txt, f_ws, pc, "rm")
+        put(d, (right - 84, wy + 2), fmt_price(px), f_ws,
             pc if isinstance(pct, (int, float)) else C_TEXT3, "rm")
         wy += WATCH_H
 
