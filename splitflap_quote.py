@@ -331,7 +331,7 @@ def _sina_us_to_bj(raw: str) -> str:
     return (et + _dt.timedelta(hours=12 if dst else 13)).strftime("%m-%d-%H%M")
 
 
-def fetch_us_minute(symbol: str) -> tuple[list[tuple[str, float]], float | None]:
+def fetch_us_minute(symbol: str) -> tuple[list[tuple[str, float]], float | None, list]:
     """美股分时（新浪源）。腾讯的分钟端点对美股只返回空，这里改用新浪。
 
     新浪返回的是美东时间、跨多日的序列，这里只取**最新交易日**，
@@ -341,15 +341,16 @@ def fetch_us_minute(symbol: str) -> tuple[list[tuple[str, float]], float | None]
     # 只有 .IXIC 是活的；5 分钟源对所有指数和个股都新鲜。
     arr = _sina_us_kline(symbol, 5)
     if not arr:
-        return [], None
+        return [], None, []
     last_day = arr[-1]["d"][:10]
     day = [x for x in arr if x["d"][:10] == last_day]
-    series = []
+    series, vols = [], []
     for x in day:
         if len(x["d"]) != 19:
             continue
         try:
             series.append((_sina_us_to_bj(x["d"]), float(x["c"])))
+            vols.append(float(x.get("v") or 0))
         except (ValueError, KeyError):
             continue
     # 昨收 = 前一交易日收盘
@@ -366,7 +367,7 @@ def fetch_us_minute(symbol: str) -> tuple[list[tuple[str, float]], float | None]
                 break
     if prec is None and len(series) > 1:
         prec = series[0][1]
-    return series, prec
+    return series, prec, _vwap_series(series, _cum(vols))
 
 
 def fetch_us_5day(symbol: str) -> tuple[list[tuple[str, float]], float | None]:
@@ -403,15 +404,45 @@ def fetch_us_5day(symbol: str) -> tuple[list[tuple[str, float]], float | None]:
     return series, prec
 
 
-def fetch_minute(symbol: str) -> tuple[list[tuple[str, float]], float | None]:
-    """当日分时。返回 ([(时间, 价格)], 昨收)。"""
+def _cum(vols: list[float]) -> list[float]:
+    """逐根量 → 累计量（_vwap_series 要累计量）。"""
+    out, t = [], 0.0
+    for v in vols:
+        t += v
+        out.append(t)
+    return out
+
+
+def _vwap_series(series: list[tuple[str, float]], vols: list[float]) -> list[float | None]:
+    """Δ量加权均价（VWAP）。vols 是**累计量**（腾讯分时的第 3 个字段）。
+
+    用 Δ量加权而不是「累计额/累计量」——后者对个股成立（要除 100 手），
+    但对指数/美股的成交额含义不同会算错；Δ量加权对个股、ETF、指数、港股都成立。
+    """
+    out: list[float | None] = []
+    num = den = 0.0
+    prev = 0.0
+    last: float | None = None
+    for (_, px), vol in zip(series, vols):
+        dv = max(0.0, vol - prev)
+        prev = vol
+        num += px * dv
+        den += dv
+        if den > 0:
+            last = num / den
+        out.append(last)
+    return out
+
+
+def fetch_minute(symbol: str) -> tuple[list[tuple[str, float]], float | None, list]:
+    """当日分时。返回 ([(时间, 价格)], 昨收, [VWAP])。"""
     if symbol.lower().startswith("us"):
         return fetch_us_minute(symbol)
     csym = _chart_sym(symbol)
     try:
         row = json.loads(http(f"https://web.ifzq.gtimg.cn/appstock/app/minute/query?code={csym}"))["data"][csym]
         pts = row.get("data", {}).get("data") or []
-        series = []
+        series, vols = [], []
         for it in pts:
             a = it.split()
             if len(a) >= 2:
@@ -421,10 +452,11 @@ def fetch_minute(symbol: str) -> tuple[list[tuple[str, float]], float | None]:
                 if t > "1500":
                     continue
                 series.append((t, float(a[1])))
+                vols.append(float(a[2]) if len(a) >= 3 else 0.0)
         prec = _f((row.get("qt") or {}).get("prec"))
-        return series, prec
+        return series, prec, _vwap_series(series, vols)
     except Exception:
-        return [], None
+        return [], None, []
 
 
 def fetch_5day(symbol: str) -> tuple[list[tuple[str, float]], float | None]:
@@ -510,7 +542,7 @@ def search(query: str, limit: int = 8) -> list[tuple[str, str]]:
     return out
 
 
-def compute_chart(period, series, prec, kline):
+def compute_chart(period, series, prec, kline, vwap=None):
     """按渲染层同一套公式算出折线点（逻辑坐标），返回 (pts, labels)。"""
     x, y, x2, y2 = CHART_BOX
     w, h = x2 - x, y2 - y
@@ -527,7 +559,13 @@ def compute_chart(period, series, prec, kline):
         rng = hi - lo
         n = len(vals)
         pts = [(x + i * w / (n - 1), y + h - (v - lo) / rng * h) for i, v in enumerate(vals)]
-        labels = [f"{fmt_crosshair(series[i][0])}  {series[i][1]:.2f}" for i in range(n)]
+        if vwap and len(vwap) == n and any(v is not None for v in vwap):
+            labels = [
+                f"{fmt_crosshair(series[i][0])}  {series[i][1]:.2f}"
+                + (f"  均 {vwap[i]:.2f}" if vwap[i] is not None else "")
+                for i in range(n)]
+        else:
+            labels = [f"{fmt_crosshair(series[i][0])}  {series[i][1]:.2f}" for i in range(n)]
         return pts, labels
     bars = kline
     if len(bars) < 2:
@@ -726,6 +764,7 @@ class QuoteWidget:
         self.period = "min"
         self.info: dict = {}
         self.series: list = []          # 分时/5日：[(标签, 价格)]
+        self.vwap: list = []            # 分时均价（VWAP），跟 series 等长
         self.kline: list = []           # K线：[(日期, 开, 收, 高, 低)]
         self.prec: float | None = None
         self.err = ""
@@ -1333,9 +1372,9 @@ class QuoteWidget:
             if not info:
                 self.root.after(0, self._on_fetch_err)
                 return
-            series, kline, kline_full, prec = [], [], [], None
+            series, kline, kline_full, prec, vwap = [], [], [], None, []
             if period == "min":
-                series, prec = fetch_minute(sym)
+                series, prec, vwap = fetch_minute(sym)
                 if prec is None:
                     prec = info.get("prev")
             elif period == "d5":
@@ -1345,22 +1384,24 @@ class QuoteWidget:
             else:
                 kline_full = fetch_kline(sym, period, count=300)
                 kline = kline_full[-kcount:]
-            self._cache[(sym, period)] = (info, list(series), list(kline), prec, time.time())
+            self._cache[(sym, period)] = (info, list(series), list(kline), prec,
+                                          list(vwap), time.time())
             self.root.after(0, lambda: self._on_fetch_ok(
-                sym, period, info, series, kline, prec, kline_full))
+                sym, period, info, series, kline, prec, kline_full, vwap))
         except Exception:
             self.root.after(0, self._on_fetch_err)
 
-    def _on_fetch_ok(self, sym, period, info, series, kline, prec, kline_full):
+    def _on_fetch_ok(self, sym, period, info, series, kline, prec, kline_full, vwap=None):
         if sym != self.symbol or period != self.period:
             return                      # 用户已经切走，丢弃
         self.info = info
         self.series, self.kline, self.prec = series, kline, prec
+        self.vwap = list(vwap or [])
         if kline_full:
             self.kline_full = kline_full
         self.err = ""
         self._chart_pts, self._chart_labels = compute_chart(
-            period, series, prec, kline)
+            period, series, prec, kline, self.vwap)
         for i, (s, n) in enumerate(self.watch):
             if s == self.symbol and info.get("name"):
                 self.watch[i] = (s, info["name"])
@@ -1389,12 +1430,13 @@ class QuoteWidget:
         self.symbol = sym
         key = (sym, self.period)
         ent = self._cache.get(key)
-        if ent and time.time() - ent[4] < 120:
-            info, series, kline, prec, _ts = ent
+        if ent and time.time() - ent[5] < 120:
+            info, series, kline, prec, vwap, _ts = ent
             self.info = info
             self.series, self.kline, self.prec = series, kline, prec
+            self.vwap = list(vwap or [])
             self._chart_pts, self._chart_labels = compute_chart(
-                self.period, self.series, self.prec, self.kline)
+                self.period, self.series, self.prec, self.kline, self.vwap)
             self.err = ""
             self.draw()
             self.root.after(600, self.refresh)    # 后台静默再刷最新
@@ -1407,6 +1449,7 @@ class QuoteWidget:
         else:
             self.info = {"name": sym, "code": sym}
         self.series, self.kline, self.prec = [], [], None
+        self.vwap = []
         self._chart_pts, self._chart_labels = [], []
         self.err = ""
         self.draw()
@@ -1498,7 +1541,7 @@ class QuoteWidget:
         if hasattr(self, "kline_full") and self.kline_full:
             self.kline = self.kline_full[-self.kcount:]
         self._chart_pts, self._chart_labels = compute_chart(
-            self.period, self.series, self.prec, self.kline)
+            self.period, self.series, self.prec, self.kline, self.vwap)
         self.draw()
 
     # ------------------------------------------------ 绘制
@@ -1564,6 +1607,7 @@ class QuoteWidget:
             "chart_kind": kind, "minute": minute, "kline": kline, "prec": prec,
             "chart_tail": tail, "watch": self.watch, "symbol": self.symbol,
             "watch_off": self.watch_off, "notice": self.notice,
+            "vwap": self.vwap if self.period == "min" else [],
             "crosshair": None, "footer": foot, "axis_ticks": axis_ticks,
             "ma5": ma5, "ma20": ma20, "ma60": ma60,
         }
@@ -2106,6 +2150,19 @@ def _draw_chart(img, d, state, x, y, w, h):
         # 面积：numpy 生成「从曲线向下渐隐」的真渐变，再 alpha_composite
         _area_gradient(img, pts, by, col, x, y, w, h)
         d.line([(p[0] * SS, p[1] * SS) for p in pts], fill=col + (255,), width=2 * SS)
+        # VWAP 均价线：灰色细线（只在分时，且长度对得上时画）
+        vw = state.get("vwap") or []
+        vw_ok = len(vw) == n and any(v is not None for v in vw)
+        if vw_ok:
+            vpts = [(x + i * w / (n - 1), y + h - (v - lo) / rng * h)
+                    for i, v in enumerate(vw) if v is not None]
+            if len(vpts) >= 2:
+                d.line([(p[0] * SS, p[1] * SS) for p in vpts],
+                       fill=C_TEXT3 + (255,), width=max(1, int(1.2 * SS)))
+            last_vw = next((v for v in reversed(vw) if v is not None), None)
+            if last_vw is not None:
+                # 图表右上角极小均价（不额外占空间）
+                put(d, (x + w, y + 4), f"均 {last_vw:.2f}", font_cjk(7), C_TEXT3, "ra")
         zero_col = (0, 0, 0, 55) if LIGHT else (255, 255, 255, 70)
         _dashed_line(d, x, by, x + w, by, zero_col, width=max(1, int(1.2 * SS)), dash=5, gap=4)
         f_s = font(F_MONO, 7)
@@ -2115,8 +2172,14 @@ def _draw_chart(img, d, state, x, y, w, h):
         # x 轴时间刻度
         for tx, txt in state.get("axis_ticks", []):
             put(d, (tx, y + h - 3), txt, f_s, C_TEXT3, "mm")
-        _crosshair(img, d, state, x, y, w, h, pts,
-                   lambda i: f"{fmt_crosshair(series[i][0])}  {series[i][1]:.2f}")
+
+        def _lbl(i):
+            t = f"{fmt_crosshair(series[i][0])}  {series[i][1]:.2f}"
+            if vw_ok and vw[i] is not None:
+                t += f"  均 {vw[i]:.2f}"
+            return t
+
+        _crosshair(img, d, state, x, y, w, h, pts, _lbl)
     else:
         bars = state["kline"]
         if len(bars) < 2:
@@ -2195,7 +2258,8 @@ def _crosshair(img, d, state, x, y, w, h, pts, fmt):
     d.line((x * SS, py * SS, (x + w) * SS, py * SS), fill=(255, 255, 255, 62), width=1)
     d.line((px * SS, y * SS, px * SS, (y + h) * SS), fill=(255, 255, 255, 62), width=1)
     txt = fmt(idx)
-    f = font(F_MONO, 8)
+    # 含中文（如「均 3625.07」）时用中文字体 —— Consolas 没有中文字形会出方框
+    f = font_cjk(8) if not txt.isascii() else font(F_MONO, 8)
     tw = text_size(d, txt, f)[0] / SS
     bw = tw + 16
     bx = min(max(px - bw / 2, x), x + w - bw)

@@ -112,7 +112,7 @@ class Shot:
         q.series, q.prec = [], None
         q.kline, q.kline_full = [], []
         if period == "min":
-            q.series, q.prec = w.fetch_minute(sym)
+            q.series, q.prec, q.vwap = w.fetch_minute(sym)
         elif period == "d5":
             q.series, q.prec = w.fetch_5day(sym)
         else:
