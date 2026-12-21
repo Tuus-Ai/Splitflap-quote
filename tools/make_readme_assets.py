@@ -102,9 +102,8 @@ def code_wall(img, light=False):
                     continue
                 if part.startswith("#"):
                     col = c_com
-                elif part.startswith('"') or part.startswith("'") or part in _KW \
-                        or part[0].isdigit():
-                    col = c_hi
+                elif part.startswith('"') or part.startswith("'"):
+                    col = c_hi           # 只有字符串是绿色重点
                 else:
                     col = c_def
                 d.text((pos, y), part, font=f, fill=col)
