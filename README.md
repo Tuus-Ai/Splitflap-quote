@@ -28,7 +28,7 @@
 
 ## 快速开始
 
-[**前往 Releases 下载最新版**](https://github.com/Tuus-Ai/Splitflap-quote/releases/latest) → 下载附件 `Splitflap-quoteV1.22.exe`（约 31 MB），双击运行。不需要装 Python。
+[**前往 Releases 下载最新版**](https://github.com/Tuus-Ai/Splitflap-quote/releases/latest) → 下载附件 `Splitflap-quoteV1.23.exe`（约 31 MB），双击运行。不需要装 Python。
 
 系统要求：**Windows 10 / 11**（64 位）。
 
@@ -217,7 +217,7 @@ python splitflap_quote.py --dump-render out.png    # 只渲染一张卡片后退
 ```bash
 pip install pyinstaller
 powershell -ExecutionPolicy Bypass -File .\build.ps1
-# 产物：dist\Splitflap-quoteV1.22.exe
+# 产物：dist\Splitflap-quoteV1.23.exe
 ```
 
 > 打包前先关掉正在运行的小窗 —— exe 被占用时 PyInstaller 会写到一半失败。
