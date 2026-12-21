@@ -673,6 +673,7 @@ def compute_trend(bars, confirm_close=True):
 
     # filter：一阶非线性自适应滤波
     filt = []
+    arange = [None] * n                              # 自适应幅度（给标签偏移用）
     prev = src[0]                                    # 初始 prev = 第一个 close
     for i in range(n):
         sm = smooth[i]
@@ -680,6 +681,7 @@ def compute_trend(bars, confirm_close=True):
             f = prev
         else:
             ar = sm * TREND_MULT
+            arange[i] = ar
             if src[i] > prev + ar:
                 f = src[i] - ar
             elif src[i] < prev - ar:
@@ -715,6 +717,7 @@ def compute_trend(bars, confirm_close=True):
 
     return {
         "filter": filt, "trend": trend, "bull": bull, "bear": bear,
+        "arange": arange,
         "alma_med": alma(src, *ALMA_MED),
         "alma_long": alma(src, *ALMA_LONG),
     }
@@ -868,8 +871,8 @@ class QuoteWidget:
         self.notice = ""               # 临时提示（如「已在自选」/「自选已满」）
         # 趋势叠加（Trend SS）：默认全关；只看日K/周K/月K
         self.show_trend = True         # filter 线 + BUY/SELL 标签（默认开启）
-        self.trend_paint = True        # 蜡烛染色（默认开启）
-        self.show_alma = True          # ALMA 中/长均线（默认开启）
+        self.trend_paint = False       # 蜡烛染色（默认关，避免「好像有点变色」）
+        self.show_alma = False         # ALMA 中/长均线（默认关，别和 MA5/20/60 抢）
         self._trend_cache = None       # (kline 列表引用, 结果) 缓存
         self.shrunk = 0                 # 缩小态：0=正常，1=左 2=右 3=上 4=下
         # 布局命中区域（逻辑坐标，与渲染层 render() 严格对齐）
@@ -933,8 +936,8 @@ class QuoteWidget:
         root.bind("<Down>", lambda _e: self._watch_key(1))
 
         self._v_trend = tk.BooleanVar(value=True)
-        self._v_paint = tk.BooleanVar(value=True)
-        self._v_alma = tk.BooleanVar(value=True)
+        self._v_paint = tk.BooleanVar(value=False)
+        self._v_alma = tk.BooleanVar(value=False)
         self._tray = None          # pystray 图标实例
         self._menu_guard_until = 0.0  # 菜单打开/刚关闭时，不触发「点窗口外」
         self._prev_lbutton = False  # 上一轮左键状态（做按下沿检测）
@@ -2361,13 +2364,11 @@ def _draw_chart(img, d, state, x, y, w, h):
             d.rectangle(((cx - cw / 2) * SS, top * SS, (cx + cw / 2) * SS,
                          max(bot, top + 1) * SS), fill=body_col + (255,))
 
-        # ① filter 趋势线：1px 细线，低饱和（淡红/淡绿），按涨跌分段着色
+        # ① filter 趋势线：低饱和青/灰虚线（跟 MA5/20/60 的实线区分开）
         if show_trend and trend:
             flt = trend.get("filter") or []
             if len(flt) == n:
-                f_up = mix(C_UP, CARD_BG, 0.50)[:3] + (205,)
-                f_dn = mix(C_DOWN, CARD_BG, 0.50)[:3] + (205,)
-                f_flat = mix(C_TEXT3, CARD_BG, 0.55)[:3] + (205,)
+                f_col = ((74, 116, 118) if LIGHT else (112, 168, 170)) + (215,)
                 prev_pt = None
                 for i in range(n):
                     v = flt[i]
@@ -2376,27 +2377,27 @@ def _draw_chart(img, d, state, x, y, w, h):
                         continue
                     pt = (x + i * bw + bw / 2, y + h - (v - lo) / rng * h)
                     if prev_pt is not None:
-                        t = trend["trend"][i]
-                        c = f_up if t > 0 else (f_dn if t < 0 else f_flat)
-                        d.line((prev_pt[0] * SS, prev_pt[1] * SS, pt[0] * SS, pt[1] * SS),
-                               fill=c, width=max(1, int(1.0 * SS)))
+                        _dashed_line(d, prev_pt[0], prev_pt[1], pt[0], pt[1], f_col,
+                                     width=max(1, int(1.0 * SS)), dash=4, gap=3)
                     prev_pt = pt
 
-        # ② ALMA 中/长均线（可选，极细 + 轻发光）
+        # ② ALMA 中/长均线（可选，低透明度 + 虚线，不跟 MA5/20/60 抢）
         if show_alma and trend:
             if LIGHT:
-                alg_cols = (("alma_med", (128, 148, 158)), ("alma_long", (110, 124, 150)))
+                alg_cols = (("alma_med", (150, 165, 172)), ("alma_long", (135, 145, 165)))
             else:
-                alg_cols = (("alma_med", (132, 154, 164)), ("alma_long", (144, 132, 172)))
+                alg_cols = (("alma_med", (104, 118, 124)), ("alma_long", (112, 104, 134)))
             for nm, acol in alg_cols:
                 mpts = []
                 for i, v in enumerate(trend.get(nm) or []):
                     if v is not None and i < n:
                         mpts.append((x + i * bw + bw / 2, y + h - (v - lo) / rng * h))
                 if len(mpts) >= 2:
-                    seg = [(px * SS, py * SS) for px, py in mpts]
-                    d.line(seg, fill=acol + (46,), width=max(2, int(3.4 * SS)))   # 轻发光底
-                    d.line(seg, fill=acol + (255,), width=max(1, int(1.0 * SS)))  # 细线本体
+                    ca = acol + (170,)
+                    for j in range(1, len(mpts)):
+                        _dashed_line(d, mpts[j - 1][0], mpts[j - 1][1],
+                                     mpts[j][0], mpts[j][1], ca,
+                                     width=max(1, int(1.0 * SS)), dash=6, gap=4)
 
         # MA 均线（5/25/250）
         _ma_cols = {
@@ -2434,19 +2435,26 @@ def _draw_chart(img, d, state, x, y, w, h):
                 c_sell = (240, 96, 88)
             _lab_h = 11
             _used = []                  # 已画标签的矩形，重叠就跳过（300 根时不糊成一片）
+            _arange = trend.get("arange") or [None] * n
 
-            def _sig_label(idx, txt, col, above):
+            def _sig_label(idx, txt, col, above, _retry=True):
                 if not (0 <= idx < n):
                     return
                 px = x + idx * bw + bw / 2
                 tw_ = text_size(d, txt, _f_sig)[0] / SS
                 lw = tw_ + 8
+                # 用自适应幅度换算像素间距，保证标签与 K 线留 6~8px 安全距离
+                ar = _arange[idx] if idx < len(_arange) else None
+                gap = min(8.0, max(6.0, (ar / rng * h * 0.5) if ar else 0))
                 if above:
                     y_anchor = y + h - (bars[idx][3] - lo) / rng * h   # 最高
-                    ly = y_anchor - 3 - _lab_h
+                    ly = y_anchor - gap - _lab_h
+                    # 贴到图顶放不下：改放到前一根 K 线正上方
+                    if ly < y + 1 and _retry and idx > 0:
+                        return _sig_label(idx - 1, txt, col, above, _retry=False)
                 else:
                     y_anchor = y + h - (bars[idx][4] - lo) / rng * h   # 最低
-                    ly = y_anchor + 3
+                    ly = y_anchor + gap
                 lx = min(max(px - lw / 2, x), x + w - lw)
                 ly = min(max(ly, y + 1), y + h - _lab_h - 1)
                 for ax0, ay0, ax1, ay1 in _used:
