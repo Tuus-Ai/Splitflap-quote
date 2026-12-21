@@ -29,6 +29,7 @@ import ctypes
 from ctypes import wintypes
 import datetime as dt
 import json
+import math
 import os
 import re
 import sys
@@ -630,6 +631,94 @@ def compute_ma(bars, n):
     return out
 
 
+# ---- 趋势信号（Trend SS / TSS 精简版）----
+TREND_LEN = 8
+TREND_MULT = 1.5
+TREND_OFFSET = 0.925
+TREND_SIGMA = 6.0
+ALMA_MED = (32, 0.8, 5.0)
+ALMA_LONG = (128, 0.8, 5.0)
+
+
+def alma(values, length, offset=0.8, sigma=5.0):
+    """ALMA（Arnaud Legoux Moving Average）。返回与 values 等长的 list，前 length-1 为 None。"""
+    n = len(values)
+    if length < 1 or n < length:
+        return [None] * n
+    m = round(offset * (length - 1))
+    sc = length / sigma
+    w = [math.exp(-0.5 * ((i - m) / sc) ** 2) for i in range(length)]
+    tot = sum(w) or 1.0
+    w = [x / tot for x in w]
+    out = [None] * n
+    for i in range(length - 1, n):
+        seg = values[i - length + 1:i + 1]
+        out[i] = sum(a * b for a, b in zip(seg, w))
+    return out
+
+
+def compute_trend(bars, confirm_close=True):
+    """Trend SS 精简实现：自适应滤波趋势线 + 翻转 BUY/SELL 信号。
+
+    返回 dict（filter/trend/alma_med/alma_long 与 bars 等长；bull/bear 是下标列表）；
+    数据不足返回 None。
+    """
+    n = len(bars)
+    if n < 2:
+        return None
+    src = [b[2] for b in bars]                       # source = close
+    movement = [0.0] + [abs(src[i] - src[i - 1]) for i in range(1, n)]
+    smooth = alma(movement, TREND_LEN, TREND_OFFSET, TREND_SIGMA)
+
+    # filter：一阶非线性自适应滤波
+    filt = []
+    prev = src[0]                                    # 初始 prev = 第一个 close
+    for i in range(n):
+        sm = smooth[i]
+        if sm is None:
+            f = prev
+        else:
+            ar = sm * TREND_MULT
+            if src[i] > prev + ar:
+                f = src[i] - ar
+            elif src[i] < prev - ar:
+                f = src[i] + ar
+            else:
+                f = prev
+        filt.append(f)
+        prev = f
+
+    # trend：filter 上行 1 / 下行 -1 / 不变沿用上一个（初始 0）
+    trend = [0] * n
+    for i in range(1, n):
+        if filt[i] > filt[i - 1]:
+            trend[i] = 1
+        elif filt[i] < filt[i - 1]:
+            trend[i] = -1
+        else:
+            trend[i] = trend[i - 1]
+
+    # 信号：trend 翻转
+    bull, bear = [], []
+    for i in range(1, n):
+        if trend[i] == 1 and trend[i - 1] != 1:
+            bull.append(i)
+        elif trend[i] == -1 and trend[i - 1] != -1:
+            bear.append(i)
+    if confirm_close:
+        # 最后一根可能是未收盘 K 线 → 不确认信号（避免盘中闪烁）
+        if bull and bull[-1] == n - 1:
+            bull.pop()
+        if bear and bear[-1] == n - 1:
+            bear.pop()
+
+    return {
+        "filter": filt, "trend": trend, "bull": bull, "bear": bear,
+        "alma_med": alma(src, *ALMA_MED),
+        "alma_long": alma(src, *ALMA_LONG),
+    }
+
+
 def compute_axis_ticks(period, series, kline):
     """x 轴刻度：(x位置, 文字) 列表，逻辑坐标。"""
     x, y, x2, y2 = CHART_BOX
@@ -776,6 +865,11 @@ class QuoteWidget:
         self.kline_full = []            # K线全量（300 根），显示时按 kcount 切片
         self.watch_off = 0              # 自选滚动偏移（显示 3 个，滚轮翻页）
         self.notice = ""               # 临时提示（如「已在自选」/「自选已满」）
+        # 趋势叠加（Trend SS）：默认全关；只看日K/周K/月K
+        self.show_trend = False        # filter 线 + BUY/SELL 标签
+        self.trend_paint = False       # 蜡烛染色
+        self.show_alma = False         # ALMA 中/长均线
+        self._trend_cache = None       # (kline 列表引用, 结果) 缓存
         self.shrunk = 0                 # 缩小态：0=正常，1=左 2=右 3=上 4=下
         # 布局命中区域（逻辑坐标，与渲染层 render() 严格对齐）
         #   搜索框 y 14~44；周期分段控件 y 193~221，5 段；自选 y ~445+
@@ -837,6 +931,9 @@ class QuoteWidget:
         root.bind("<Up>", lambda _e: self._watch_key(-1))
         root.bind("<Down>", lambda _e: self._watch_key(1))
 
+        self._v_trend = tk.BooleanVar(value=False)
+        self._v_paint = tk.BooleanVar(value=False)
+        self._v_alma = tk.BooleanVar(value=False)
         self._tray = None          # pystray 图标实例
         self._prev_lbutton = False  # 上一轮左键状态（做按下沿检测）
         self._was_viewable = False  # 上一轮窗口是否可见（防止托盘恢复时误判）
@@ -1059,6 +1156,16 @@ class QuoteWidget:
         m.add_command(label=f"编辑 watchlist.json（共 {len(self.watch)} 只）",
                       command=self._edit_watchfile)
         m.add_command(label="重新加载自选", command=self._reload_watch)
+        m.add_separator()
+        tr = tk.Menu(m, tearoff=0, bg=PANEL, fg=TEXT,
+                     activebackground=LINE, activeforeground=TEXT)
+        tr.add_checkbutton(label="显示趋势信号", variable=self._v_trend,
+                           command=self._on_trend_menu)
+        tr.add_checkbutton(label="信号蜡烛染色", variable=self._v_paint,
+                           command=self._on_trend_menu)
+        tr.add_checkbutton(label="显示 ALMA 均线", variable=self._v_alma,
+                           command=self._on_trend_menu)
+        m.add_cascade(label="趋势叠加", menu=tr)
         m.add_command(label="最小化到托盘", command=self._minimize_to_tray)
         m.add_separator()
         m.add_command(label="退出", command=self._quit)
@@ -1073,6 +1180,25 @@ class QuoteWidget:
         self.entry.configure(bg=ENTRY_BG, fg=TEXT, insertbackground=TEXT)
         self.sugg.configure(bg=ENTRY_BG, fg=TEXT, selectforeground=TEXT)
         self.root.configure(bg=self._key)
+        self.draw()
+
+    def _trend_data(self):
+        """趋势信号（TSS）— 只在 kline 数据变了才重算（缓存按列表对象判断）。"""
+        key = self.kline
+        if self._trend_cache is not None and self._trend_cache[0] is key:
+            return self._trend_cache[1]
+        try:
+            val = compute_trend(key) if key else None
+        except Exception:
+            val = None
+        self._trend_cache = (key, val)
+        return val
+
+    def _on_trend_menu(self):
+        """菜单里三个开关变了 → 同步属性并立即重绘。"""
+        self.show_trend = bool(self._v_trend.get())
+        self.trend_paint = bool(self._v_paint.get())
+        self.show_alma = bool(self._v_alma.get())
         self.draw()
 
     def _watch_key(self, delta: int):
@@ -1580,6 +1706,9 @@ class QuoteWidget:
             tail = kline[-1][0] if kline else "--"
             kind = "k"
         axis_ticks = compute_axis_ticks(self.period, minute, kline)
+        trend = None
+        if kind == "k" and (self.show_trend or self.trend_paint or self.show_alma):
+            trend = self._trend_data()
         ma5 = compute_ma(kline, 5) if kind == "k" else []
         ma20 = compute_ma(kline, 20) if kind == "k" else []
         ma60 = compute_ma(kline, 60) if kind == "k" else []
@@ -1603,6 +1732,8 @@ class QuoteWidget:
             "chart_tail": tail, "watch": self.watch, "symbol": self.symbol,
             "watch_off": self.watch_off, "notice": self.notice,
             "vwap": self.vwap if self.period == "min" else [],
+            "trend": trend, "show_trend": self.show_trend,
+            "trend_paint": self.trend_paint, "show_alma": self.show_alma,
             "crosshair": None, "footer": foot, "axis_ticks": axis_ticks,
             "ma5": ma5, "ma20": ma20, "ma60": ma60,
         }
@@ -2105,7 +2236,6 @@ def _area_gradient(img, pts, by, col, x, y, w, h):
 
 def _dashed_line(d, x0, y0, x1, y1, color, width=1, dash=6, gap=4):
     """画虚线（PIL 不支持 dash，手动分段）。坐标是逻辑像素，内部乘 SS。"""
-    import math
     dx, dy = x1 - x0, y1 - y0
     dist = math.hypot(dx, dy)
     if dist < 1:
@@ -2178,9 +2308,20 @@ def _draw_chart(img, d, state, x, y, w, h):
         if len(bars) < 2:
             _no_data(d, x, y, w, h)
             return
-        # 量程包含 MA 值（MA250 可能超出蜡烛高低）
+        # 趋势叠加（Trend SS）：只在 K 线周期；开关全关时 trend=None，画法跟原来一样
+        trend = state.get("trend")
+        show_trend = bool(state.get("show_trend"))
+        trend_paint = bool(state.get("trend_paint"))
+        show_alma = bool(state.get("show_alma"))
+        # 量程包含 MA 值（MA250 可能超出蜡烛高低）+ 趋势线/ALMA
         _ma_all = [v for nm in ("ma5", "ma20", "ma60")
                    for _d, v in state.get(nm, []) if v is not None]
+        if trend:
+            if show_trend:
+                _ma_all += [v for v in trend.get("filter", []) if v is not None]
+            if show_alma:
+                _ma_all += [v for v in trend.get("alma_med", []) if v is not None]
+                _ma_all += [v for v in trend.get("alma_long", []) if v is not None]
         hi = max([b[3] for b in bars] + _ma_all) if _ma_all else max(b[3] for b in bars)
         lo = min([b[4] for b in bars] + _ma_all) if _ma_all else min(b[4] for b in bars)
         if hi == lo:
@@ -2198,10 +2339,55 @@ def _draw_chart(img, d, state, x, y, w, h):
             yo = y + h - (o - lo) / rng * h
             yc = y + h - (cl - lo) / rng * h
             col = C_UP if cl >= o else C_DOWN
+            # 可选：按趋势轻染实体（影线不变、只染实体；用趋势色混卡片底，不把红绿混成棕）
+            body_col = col
+            if trend_paint and trend:
+                t = trend["trend"][i]
+                if t == 1:
+                    body_col = mix(C_UP, CARD_BG, 0.55)[:3]
+                elif t == -1:
+                    body_col = mix(C_DOWN, CARD_BG, 0.55)[:3]
             d.line((cx * SS, yh * SS, cx * SS, yl * SS), fill=col + (255,), width=1)
             top, bot = min(yo, yc), max(yo, yc)
             d.rectangle(((cx - cw / 2) * SS, top * SS, (cx + cw / 2) * SS,
-                         max(bot, top + 1) * SS), fill=col + (255,))
+                         max(bot, top + 1) * SS), fill=body_col + (255,))
+
+        # ① filter 趋势线：1px 细线，低饱和（淡红/淡绿），按涨跌分段着色
+        if show_trend and trend:
+            flt = trend.get("filter") or []
+            if len(flt) == n:
+                f_up = mix(C_UP, CARD_BG, 0.50)[:3] + (205,)
+                f_dn = mix(C_DOWN, CARD_BG, 0.50)[:3] + (205,)
+                f_flat = mix(C_TEXT3, CARD_BG, 0.55)[:3] + (205,)
+                prev_pt = None
+                for i in range(n):
+                    v = flt[i]
+                    if v is None:
+                        prev_pt = None
+                        continue
+                    pt = (x + i * bw + bw / 2, y + h - (v - lo) / rng * h)
+                    if prev_pt is not None:
+                        t = trend["trend"][i]
+                        c = f_up if t > 0 else (f_dn if t < 0 else f_flat)
+                        d.line((prev_pt[0] * SS, prev_pt[1] * SS, pt[0] * SS, pt[1] * SS),
+                               fill=c, width=max(1, int(1.0 * SS)))
+                    prev_pt = pt
+
+        # ② ALMA 中/长均线（可选，极细低对比）
+        if show_alma and trend:
+            if LIGHT:
+                alg_cols = (("alma_med", (150, 165, 172)), ("alma_long", (125, 138, 158)))
+            else:
+                alg_cols = (("alma_med", (104, 120, 126)), ("alma_long", (120, 112, 140)))
+            for nm, acol in alg_cols:
+                mpts = []
+                for i, v in enumerate(trend.get(nm) or []):
+                    if v is not None and i < n:
+                        mpts.append((x + i * bw + bw / 2, y + h - (v - lo) / rng * h))
+                if len(mpts) >= 2:
+                    d.line([(px * SS, py * SS) for px, py in mpts],
+                           fill=acol + (255,), width=max(1, int(1.0 * SS)))
+
         # MA 均线（5/25/250）
         _ma_cols = {
             "ma5": (76, 141, 255),       # 蓝
@@ -2227,6 +2413,44 @@ def _draw_chart(img, d, state, x, y, w, h):
                    fill=mcol + (255,), width=max(1, int(1.2 * SS)))
             put(d, (_lx + 13, _ly + 4), lab, _f_ma, mcol)
             _lx += 13 + _w + 12
+        # ③ BUY / SELL 标签：小圆角矩形 + 等宽字体；BUY 在 K 线下方，SELL 在上方
+        if show_trend and trend:
+            _f_sig = font(F_MONO, 6)
+            if LIGHT:
+                c_buy = (18, 132, 126)
+                c_sell = (92, 106, 100)
+            else:
+                c_buy = (63, 208, 201)
+                c_sell = (150, 170, 158)
+            _lab_h = 11
+            _used = []                  # 已画标签的矩形，重叠就跳过（300 根时不糊成一片）
+
+            def _sig_label(idx, txt, col, above):
+                if not (0 <= idx < n):
+                    return
+                px = x + idx * bw + bw / 2
+                tw_ = text_size(d, txt, _f_sig)[0] / SS
+                lw = tw_ + 8
+                if above:
+                    y_anchor = y + h - (bars[idx][3] - lo) / rng * h   # 最高
+                    ly = y_anchor - 3 - _lab_h
+                else:
+                    y_anchor = y + h - (bars[idx][4] - lo) / rng * h   # 最低
+                    ly = y_anchor + 3
+                lx = min(max(px - lw / 2, x), x + w - lw)
+                ly = min(max(ly, y + 1), y + h - _lab_h - 1)
+                for ax0, ay0, ax1, ay1 in _used:
+                    if not (lx + lw < ax0 or lx > ax1 or ly + _lab_h < ay0 or ly > ay1):
+                        return
+                _used.append((lx, ly, lx + lw, ly + _lab_h))
+                rrect(d, (lx * SS, ly * SS, (lx + lw) * SS, (ly + _lab_h) * SS), r=3,
+                      fill=mix(col, CARD_BG, 0.22))
+                put(d, (lx + lw / 2, ly + _lab_h / 2 - 0.5), txt, _f_sig, col, "mm")
+
+            for i in trend.get("bull", []):
+                _sig_label(i, "BUY", c_buy, above=False)
+            for i in trend.get("bear", []):
+                _sig_label(i, "SELL", c_sell, above=True)
         f_s = font(F_MONO, 7)
         put(d, (x, y + h + 13), f"max {hi - padv:.3f}", f_s, C_UP)
         put(d, (x + w / 2, y + h + 13), f"min {lo + padv:.3f}", f_s, C_DOWN, "mm")
