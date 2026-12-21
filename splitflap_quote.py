@@ -632,6 +632,7 @@ def compute_ma(bars, n):
 
 
 # ---- 趋势信号（Trend SS / TSS 精简版）----
+GREY_TREND = (128, 128, 136)      # 中性趋势（trend == 0）的染色/发光色
 TREND_LEN = 8
 TREND_MULT = 1.5
 TREND_OFFSET = 0.925
@@ -866,9 +867,9 @@ class QuoteWidget:
         self.watch_off = 0              # 自选滚动偏移（显示 3 个，滚轮翻页）
         self.notice = ""               # 临时提示（如「已在自选」/「自选已满」）
         # 趋势叠加（Trend SS）：默认全关；只看日K/周K/月K
-        self.show_trend = False        # filter 线 + BUY/SELL 标签
-        self.trend_paint = False       # 蜡烛染色
-        self.show_alma = False         # ALMA 中/长均线
+        self.show_trend = True         # filter 线 + BUY/SELL 标签（默认开启）
+        self.trend_paint = True        # 蜡烛染色（默认开启）
+        self.show_alma = True          # ALMA 中/长均线（默认开启）
         self._trend_cache = None       # (kline 列表引用, 结果) 缓存
         self.shrunk = 0                 # 缩小态：0=正常，1=左 2=右 3=上 4=下
         # 布局命中区域（逻辑坐标，与渲染层 render() 严格对齐）
@@ -931,9 +932,9 @@ class QuoteWidget:
         root.bind("<Up>", lambda _e: self._watch_key(-1))
         root.bind("<Down>", lambda _e: self._watch_key(1))
 
-        self._v_trend = tk.BooleanVar(value=False)
-        self._v_paint = tk.BooleanVar(value=False)
-        self._v_alma = tk.BooleanVar(value=False)
+        self._v_trend = tk.BooleanVar(value=True)
+        self._v_paint = tk.BooleanVar(value=True)
+        self._v_alma = tk.BooleanVar(value=True)
         self._tray = None          # pystray 图标实例
         self._menu_guard_until = 0.0  # 菜单打开/刚关闭时，不触发「点窗口外」
         self._prev_lbutton = False  # 上一轮左键状态（做按下沿检测）
@@ -2350,12 +2351,12 @@ def _draw_chart(img, d, state, x, y, w, h):
             body_col = col
             if trend_paint and trend:
                 t = trend["trend"][i]
-                if t == 1 or t == -1:
-                    tc = C_UP if t == 1 else C_DOWN
-                    body_col = mix(tc, CARD_BG, 0.55)[:3]
-                    d.rectangle(((cx - cw / 2 - 1) * SS, (top - 1) * SS,
-                                 (cx + cw / 2 + 1) * SS, (max(bot, top + 1) + 1) * SS),
-                                fill=tc + (52,))
+                # 1 牛（红）/ -1 熊（绿）/ 0 中性（灰）—— 中性 = filter 还没走出方向
+                tc = C_UP if t == 1 else (C_DOWN if t == -1 else GREY_TREND)
+                body_col = mix(tc, CARD_BG, 0.55)[:3]
+                d.rectangle(((cx - cw / 2 - 1) * SS, (top - 1) * SS,
+                             (cx + cw / 2 + 1) * SS, (max(bot, top + 1) + 1) * SS),
+                            fill=tc + (52,))
             d.line((cx * SS, yh * SS, cx * SS, yl * SS), fill=col + (255,), width=1)
             d.rectangle(((cx - cw / 2) * SS, top * SS, (cx + cw / 2) * SS,
                          max(bot, top + 1) * SS), fill=body_col + (255,))
