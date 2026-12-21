@@ -64,62 +64,45 @@ def canvas(w, h, color=BG):
     return img, d
 
 
-# 成图封面的代码高亮配色（关键字蓝 / 字符串绿 / 数字金 / 注释灰）
-_TOK_RE = re.compile(
-    r'("[^"\n]*"|\'[^\'\n]*\'|#[^\n]*|'
-    r'\b(?:def|class|if|elif|else|return|for|while|in|is|not|and|or|import|from|as|with|'
-    r'try|except|finally|lambda|None|True|False|pass|break|continue|raise|global|nonlocal|'
-    r'async|await|yield|del|assert)\b|\b\d+(?:\.\d+)?\b)')
-_KW = {"def", "class", "if", "elif", "else", "return", "for", "while", "in", "is", "not",
-       "and", "or", "import", "from", "as", "with", "try", "except", "finally", "lambda",
-       "None", "True", "False", "pass", "break", "continue", "raise", "global", "nonlocal",
-       "async", "await", "yield", "del", "assert"}
-
-# 深/浅两套：默认 / 关键字 / 字符串 / 数字 / 注释
-_PAL_DARK = ((155, 165, 185, 155), (105, 150, 250, 235), (95, 205, 140, 225),
-             (240, 178, 90, 230), (100, 110, 126, 135))
-_PAL_LIGHT = ((112, 120, 135, 170), (50, 84, 210, 235), (24, 140, 74, 225),
-              (190, 112, 16, 230), (148, 155, 168, 150))
+# 成图封面的关键词绿色（单一颜色，不再多色高亮）
+_CODE_DARK = (61, 220, 132, 165)
+_CODE_LIGHT = (28, 130, 78, 175)
+KEY = (1, 2, 3)                     # 渲染层圆角外的色键，贴图时当透明处理
 
 
 def code_wall(img, light=False):
-    """整张铺满带语法高亮的代码（多列平铺，参考成图封面代码墙）。"""
+    """整张铺满绿色代码（多列平铺，参考成图封面代码墙）。"""
     W, H = img.size
-    pal = _PAL_LIGHT if light else _PAL_DARK
-    c_def, c_kw, c_str, c_num, c_com = pal
+    col = _CODE_LIGHT if light else _CODE_DARK
     lines = [ln.rstrip() for ln in SRC.read_text(encoding="utf-8").splitlines()
              if ln.strip() and ln.strip().isascii() and 8 < len(ln.strip()) <= 96]
     layer = Image.new("RGBA", (W, H), (0, 0, 0, 0))
     d = ImageDraw.Draw(layer)
     f = M(12, bold=True)
     col_w = 430
-    col = 0
+    c = 0
     x = 18
     while x < W:
-        y, i = 12, col * 37
+        y, i = 12, c * 37
         while y < H - 8:
-            pos = x
-            for part in _TOK_RE.split(lines[i % len(lines)]):
-                if not part:
-                    continue
-                if part.startswith('"') or part.startswith("'"):
-                    c = c_str
-                elif part.startswith("#"):
-                    c = c_com
-                elif part in _KW:
-                    c = c_kw
-                elif part[0].isdigit():
-                    c = c_num
-                else:
-                    c = c_def
-                d.text((pos, y), part, font=f, fill=c)
-                pos += d.textlength(part, font=f)
+            d.text((x, y), lines[i % len(lines)], font=f, fill=col)
             y += 21
             i += 1
-        col += 1
+        c += 1
         x += col_w
     layer = layer.filter(ImageFilter.GaussianBlur(0.5))
     return Image.alpha_composite(img.convert("RGBA"), layer).convert("RGB")
+
+
+def keyed_mask(im):
+    """把色键 KEY 当透明的 mask（渲染图的圆角三角不再露出黑色）。"""
+    rgb = im.convert("RGB")
+    diff = ImageChops.difference(rgb, Image.new("RGB", im.size, KEY)).convert("L")
+    return diff.point(lambda v: 0 if v < 6 else 255)
+
+
+def paste_keyed(img, im, xy):
+    img.paste(im, xy, keyed_mask(im))
 
 
 def glow(img, cx, cy, r=230, alpha=115, color=PURPLE_DARK):
@@ -188,12 +171,10 @@ def _hero_half(tag, light, W, H):
     else:
         img = glow(img, 320, 260)
     d = ImageDraw.Draw(img)
-    k = 1.9
-    big = tag.resize((int(tag.width * k), int(tag.height * k)), Image.LANCZOS)
-    img.paste(big, ((W - big.width) // 2, 92), big)
-    d.text((W // 2, 92 + big.height + 46), "Splitflap-quote",
+    paste_keyed(img, tag, ((W - tag.width) // 2, 92))
+    d.text((W // 2, 92 + tag.height + 46), "Splitflap-quote",
            font=F(60, True), fill=(28, 30, 36) if light else TEXT, anchor="mm")
-    d.text((W // 2, 92 + big.height + 104), "把行情钉在桌面角落 · 价格像机场登机牌一样翻",
+    d.text((W // 2, 92 + tag.height + 104), "把行情钉在桌面角落 · 价格像机场登机牌一样翻",
            font=F(26), fill=(96, 104, 118) if light else MUTED, anchor="mm")
     return img
 
@@ -203,9 +184,9 @@ def hero(s):
     W, H = 1280, 520
     st = s.state()                      # 同一次快照，两半价格数字一致
     s.theme(False)
-    dark = _hero_half(s.m.render_shrunk(scale=1.5, state=st), False, W, H)
+    dark = _hero_half(s.m.render_shrunk(scale=1.5 * 1.9, state=st), False, W, H)
     s.theme(True)
-    light = _hero_half(s.m.render_shrunk(scale=1.5, state=st), True, W, H)
+    light = _hero_half(s.m.render_shrunk(scale=1.5 * 1.9, state=st), True, W, H)
     s.theme(False)
     # 斜线：上边 W*0.57 → 下边 W*0.43，左边深色、右边浅色
     xt, xb = int(W * 0.57), int(W * 0.43)
@@ -222,7 +203,7 @@ def hero(s):
 def card(s, light, name):
     c = s.card()
     img, d = canvas(c.width + 60, c.height + 60, (226, 228, 232) if light else (30, 34, 42))
-    img.paste(c, (30, 30), c)
+    paste_keyed(img, c, (30, 30))
     img.save(OUT / name)
     print("saved", name, img.size)
 
@@ -230,7 +211,7 @@ def card(s, light, name):
 def capsule(s):
     tag = s.capsule()
     img, d = canvas(tag.width + 60, tag.height + 110, (30, 34, 42))
-    img.paste(tag, (30, 30), tag)
+    paste_keyed(img, tag, (30, 30))
     d.text((img.width // 2, tag.height + 68), "拖到屏幕上边 → 收成迷你登机牌（与展开版同宽）",
            font=F(22), fill=MUTED, anchor="mm")
     img.save(OUT / "capsule.png")
@@ -242,7 +223,7 @@ def search(s):
     c = s.card()
     W, H = c.width + 60, c.height + 60
     img, d = canvas(W, H, (30, 34, 42))
-    img.paste(c, (30, 30), c)
+    paste_keyed(img, c, (30, 30))
     k = c.width / 372.0
     bx0, by0 = 30 + int(16 * k), 30 + int(46 * k)
     bx1 = 30 + int(356 * k)
@@ -275,8 +256,8 @@ def periods(s):
     W = a.width * 2 + gap + 60
     H = a.height + 60
     img, d = canvas(W, H, (30, 34, 42))
-    img.paste(a, (30, 30), a)
-    img.paste(b, (30 + a.width + gap, 30), b)
+    paste_keyed(img, a, (30, 30))
+    paste_keyed(img, b, (30 + a.width + gap, 30))
     img.save(OUT / "periods.png")
     print("saved periods.png", img.size)
 
@@ -284,7 +265,7 @@ def periods(s):
 def crosshair(s):
     c = s.card(crosshair=(236, 300))
     img, d = canvas(c.width + 60, c.height + 60, (30, 34, 42))
-    img.paste(c, (30, 30), c)
+    paste_keyed(img, c, (30, 30))
     img.save(OUT / "crosshair.png")
     print("saved crosshair.png", img.size)
 
