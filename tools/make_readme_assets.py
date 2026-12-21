@@ -15,6 +15,7 @@
 from __future__ import annotations
 
 import importlib.util
+import re
 import sys
 import tkinter as tk
 from pathlib import Path
@@ -38,14 +39,15 @@ PURPLE_DARK = (109, 78, 214)
 BOLD = "C:/Windows/Fonts/msyhbd.ttc"
 REG = "C:/Windows/Fonts/msyh.ttc"
 MONO = "C:/Windows/Fonts/consola.ttf"
+MONOB = "C:/Windows/Fonts/consolab.ttf"
 
 
 def F(size, bold=False):
     return ImageFont.truetype(BOLD if bold else REG, size)
 
 
-def M(size):
-    return ImageFont.truetype(MONO, size)
+def M(size, bold=False):
+    return ImageFont.truetype(MONOB if bold else MONO, size)
 
 
 def load_widget():
@@ -62,27 +64,61 @@ def canvas(w, h, color=BG):
     return img, d
 
 
-def code_wall(img, color=(205, 214, 232), alpha=62):
-    """整张铺满低透明度代码（多列平铺，不留空边）。"""
+# 成图封面的代码高亮配色（关键字蓝 / 字符串绿 / 数字金 / 注释灰）
+_TOK_RE = re.compile(
+    r'("[^"\n]*"|\'[^\'\n]*\'|#[^\n]*|'
+    r'\b(?:def|class|if|elif|else|return|for|while|in|is|not|and|or|import|from|as|with|'
+    r'try|except|finally|lambda|None|True|False|pass|break|continue|raise|global|nonlocal|'
+    r'async|await|yield|del|assert)\b|\b\d+(?:\.\d+)?\b)')
+_KW = {"def", "class", "if", "elif", "else", "return", "for", "while", "in", "is", "not",
+       "and", "or", "import", "from", "as", "with", "try", "except", "finally", "lambda",
+       "None", "True", "False", "pass", "break", "continue", "raise", "global", "nonlocal",
+       "async", "await", "yield", "del", "assert"}
+
+# 深/浅两套：默认 / 关键字 / 字符串 / 数字 / 注释
+_PAL_DARK = ((155, 165, 185, 155), (105, 150, 250, 235), (95, 205, 140, 225),
+             (240, 178, 90, 230), (100, 110, 126, 135))
+_PAL_LIGHT = ((112, 120, 135, 170), (50, 84, 210, 235), (24, 140, 74, 225),
+              (190, 112, 16, 230), (148, 155, 168, 150))
+
+
+def code_wall(img, light=False):
+    """整张铺满带语法高亮的代码（多列平铺，参考成图封面代码墙）。"""
     W, H = img.size
+    pal = _PAL_LIGHT if light else _PAL_DARK
+    c_def, c_kw, c_str, c_num, c_com = pal
     lines = [ln.rstrip() for ln in SRC.read_text(encoding="utf-8").splitlines()
-             if ln.strip() and not ln.strip().startswith("#")
-             and ln.strip().isascii() and 8 < len(ln.strip()) <= 72]
+             if ln.strip() and ln.strip().isascii() and 8 < len(ln.strip()) <= 96]
     layer = Image.new("RGBA", (W, H), (0, 0, 0, 0))
     d = ImageDraw.Draw(layer)
-    f = M(12)
-    col_w = 468
+    f = M(12, bold=True)
+    col_w = 430
     col = 0
-    x = 22
+    x = 18
     while x < W:
-        y, i = 14, col * 37
+        y, i = 12, col * 37
         while y < H - 8:
-            d.text((x, y), lines[i % len(lines)], font=f, fill=color + (alpha,))
+            pos = x
+            for part in _TOK_RE.split(lines[i % len(lines)]):
+                if not part:
+                    continue
+                if part.startswith('"') or part.startswith("'"):
+                    c = c_str
+                elif part.startswith("#"):
+                    c = c_com
+                elif part in _KW:
+                    c = c_kw
+                elif part[0].isdigit():
+                    c = c_num
+                else:
+                    c = c_def
+                d.text((pos, y), part, font=f, fill=c)
+                pos += d.textlength(part, font=f)
             y += 21
             i += 1
         col += 1
         x += col_w
-    layer = layer.filter(ImageFilter.GaussianBlur(0.6))
+    layer = layer.filter(ImageFilter.GaussianBlur(0.5))
     return Image.alpha_composite(img.convert("RGBA"), layer).convert("RGB")
 
 
@@ -146,7 +182,7 @@ def _hero_half(tag, light, W, H):
     """单主题半边：铺满代码 + 登机牌 + 标题。"""
     bg = (243, 244, 247) if light else BG
     img, _ = canvas(W, H, bg)
-    img = code_wall(img, (44, 50, 64) if light else (205, 214, 232), 38 if light else 60)
+    img = code_wall(img, light)
     if light:
         img = glow(img, W - 320, 260, r=260, alpha=60, color=(170, 150, 230))
     else:

@@ -24,13 +24,15 @@
 
 > **本工具只展示行情，不提供任何投资建议。** 数据来自公开接口，可能有延迟，请以交易所和券商的正式数据为准。
 
+> **v1.26 修复：自选列表不再丢** —— 配置改存 `%LOCALAPPDATA%\Splitflap-quote\watchlist.json`（跟 exe 放哪无关），旧位置自动迁移；关机、换新版 exe、挪目录都不丢自选。
+>
 > **v1.25 亮点：趋势叠加（趋势信号）** —— 日K / 周K / 月K 上叠加自适应滤波趋势线（低饱和青/灰虚线）与翻转时的 **BUY / SELL** 标签，右键菜单三个开关；分时 / 5日不显示，信号按收盘确认。详见 [趋势叠加（趋势信号）](#趋势叠加趋势信号)。
 
 ---
 
 ## 快速开始
 
-[**前往 Releases 下载最新版**](https://github.com/Tuus-Ai/Splitflap-quote/releases/latest) → 下载附件 `Splitflap-quoteV1.25.exe`（约 31 MB），双击运行。不需要装 Python。
+[**前往 Releases 下载最新版**](https://github.com/Tuus-Ai/Splitflap-quote/releases/latest) → 下载附件 `Splitflap-quoteV1.26.exe`（约 31 MB），双击运行。不需要装 Python。
 
 系统要求：**Windows 10 / 11**（64 位）。
 
@@ -244,7 +246,7 @@ python splitflap_quote.py --dump-render out.png    # 只渲染一张卡片后退
 ```bash
 pip install pyinstaller
 powershell -ExecutionPolicy Bypass -File .\build.ps1
-# 产物：dist\Splitflap-quoteV1.25.exe
+# 产物：dist\Splitflap-quoteV1.26.exe
 ```
 
 > 打包前先关掉正在运行的小窗 —— exe 被占用时 PyInstaller 会写到一半失败。
