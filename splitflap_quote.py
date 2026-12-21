@@ -542,7 +542,7 @@ def search(query: str, limit: int = 8) -> list[tuple[str, str]]:
     return out
 
 
-def compute_chart(period, series, prec, kline, vwap=None):
+def compute_chart(period, series, prec, kline):
     """按渲染层同一套公式算出折线点（逻辑坐标），返回 (pts, labels)。"""
     x, y, x2, y2 = CHART_BOX
     w, h = x2 - x, y2 - y
@@ -559,13 +559,7 @@ def compute_chart(period, series, prec, kline, vwap=None):
         rng = hi - lo
         n = len(vals)
         pts = [(x + i * w / (n - 1), y + h - (v - lo) / rng * h) for i, v in enumerate(vals)]
-        if vwap and len(vwap) == n and any(v is not None for v in vwap):
-            labels = [
-                f"{fmt_crosshair(series[i][0])}  {series[i][1]:.2f}"
-                + (f"  均 {vwap[i]:.2f}" if vwap[i] is not None else "")
-                for i in range(n)]
-        else:
-            labels = [f"{fmt_crosshair(series[i][0])}  {series[i][1]:.2f}" for i in range(n)]
+        labels = [f"{fmt_crosshair(series[i][0])}  {series[i][1]:.2f}" for i in range(n)]
         return pts, labels
     bars = kline
     if len(bars) < 2:
@@ -775,7 +769,6 @@ class QuoteWidget:
         self._chart_labels = []         # 每个点对应的气泡文字
         self._font8 = None
         self._cr_font = tkfont.Font(family="Consolas", size=8)   # 十字线气泡字体（缓存）
-        self._cr_font_cjk = tkfont.Font(family="Microsoft YaHei UI", size=8)  # 含中文时用
         self._drag_off = (0, 0)
         self._pos = [0, 0]                  # 自己跟踪的窗口位置（winfo 可能滞后）
         self._cache = {}                # symbol -> (info, series, kline, prec, ts) 行情缓存
@@ -1344,7 +1337,7 @@ class QuoteWidget:
         c.create_line(px_p, y_p, px_p, y2_p, fill=cr_line, dash=(3, 3), tags="crosshair")
         # 气泡
         txt = self._chart_labels[idx] if idx < len(self._chart_labels) else ""
-        f = self._cr_font if txt.isascii() else self._cr_font_cjk
+        f = self._cr_font
         tw = f.measure(txt)
         bw = tw + 16
         bx = min(max(px - bw / 2, x), x2 - bw) * self.k
@@ -1402,7 +1395,7 @@ class QuoteWidget:
             self.kline_full = kline_full
         self.err = ""
         self._chart_pts, self._chart_labels = compute_chart(
-            period, series, prec, kline, self.vwap)
+            period, series, prec, kline)
         for i, (s, n) in enumerate(self.watch):
             if s == self.symbol and info.get("name"):
                 self.watch[i] = (s, info["name"])
@@ -1437,7 +1430,7 @@ class QuoteWidget:
             self.series, self.kline, self.prec = series, kline, prec
             self.vwap = list(vwap or [])
             self._chart_pts, self._chart_labels = compute_chart(
-                self.period, self.series, self.prec, self.kline, self.vwap)
+                self.period, self.series, self.prec, self.kline)
             self.err = ""
             self.draw()
             self.root.after(600, self.refresh)    # 后台静默再刷最新
@@ -1542,7 +1535,7 @@ class QuoteWidget:
         if hasattr(self, "kline_full") and self.kline_full:
             self.kline = self.kline_full[-self.kcount:]
         self._chart_pts, self._chart_labels = compute_chart(
-            self.period, self.series, self.prec, self.kline, self.vwap)
+            self.period, self.series, self.prec, self.kline)
         self.draw()
 
     # ------------------------------------------------ 绘制
@@ -2155,17 +2148,18 @@ def _draw_chart(img, d, state, x, y, w, h):
         vw = state.get("vwap") or []
         vw_ok = len(vw) == n and any(v is not None for v in vw)
         if vw_ok:
+            # 均线退到辅助位置：浅色 #4A6FA5 / 深色 #6B9BD2，比主行情线细，透明度略降
+            vw_col = (74, 111, 165, 200) if LIGHT else (107, 155, 210, 200)
             vpts = [(x + i * w / (n - 1), y + h - (v - lo) / rng * h)
                     for i, v in enumerate(vw) if v is not None]
             if len(vpts) >= 2:
-                # 均线退到辅助位置：浅色 #4A6FA5 / 深色 #6B9BD2，比主行情线细，透明度略降
-                vw_col = (74, 111, 165, 200) if LIGHT else (107, 155, 210, 200)
                 d.line([(p[0] * SS, p[1] * SS) for p in vpts],
                        fill=vw_col, width=max(1, int(1.3 * SS)))
             last_vw = next((v for v in reversed(vw) if v is not None), None)
             if last_vw is not None:
-                # 图表右上角极小均价（不额外占空间）
-                put(d, (x + w, y + 4), f"均 {last_vw:.2f}", font_cjk(7), C_TEXT3, "ra")
+                # 图表右上角极小均价，颜色跟均线一致（跟 MA 图例一个套路）
+                put(d, (x + w, y + 4), f"均 {last_vw:.2f}", font_cjk(7),
+                    vw_col[:3], "ra")
         zero_col = (0, 0, 0, 55) if LIGHT else (255, 255, 255, 70)
         _dashed_line(d, x, by, x + w, by, zero_col, width=max(1, int(1.2 * SS)), dash=5, gap=4)
         f_s = font(F_MONO, 7)
@@ -2176,13 +2170,8 @@ def _draw_chart(img, d, state, x, y, w, h):
         for tx, txt in state.get("axis_ticks", []):
             put(d, (tx, y + h - 3), txt, f_s, C_TEXT3, "mm")
 
-        def _lbl(i):
-            t = f"{fmt_crosshair(series[i][0])}  {series[i][1]:.2f}"
-            if vw_ok and vw[i] is not None:
-                t += f"  均 {vw[i]:.2f}"
-            return t
-
-        _crosshair(img, d, state, x, y, w, h, pts, _lbl)
+        _crosshair(img, d, state, x, y, w, h, pts,
+                   lambda i: f"{fmt_crosshair(series[i][0])}  {series[i][1]:.2f}")
     else:
         bars = state["kline"]
         if len(bars) < 2:
@@ -2261,8 +2250,7 @@ def _crosshair(img, d, state, x, y, w, h, pts, fmt):
     d.line((x * SS, py * SS, (x + w) * SS, py * SS), fill=(255, 255, 255, 62), width=1)
     d.line((px * SS, y * SS, px * SS, (y + h) * SS), fill=(255, 255, 255, 62), width=1)
     txt = fmt(idx)
-    # 含中文（如「均 3625.07」）时用中文字体 —— Consolas 没有中文字形会出方框
-    f = font_cjk(8) if not txt.isascii() else font(F_MONO, 8)
+    f = font(F_MONO, 8)
     tw = text_size(d, txt, f)[0] / SS
     bw = tw + 16
     bx = min(max(px - bw / 2, x), x + w - bw)
