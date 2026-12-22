@@ -1333,6 +1333,7 @@ class QuoteWidget:
                            command=self._on_trend_menu)
         tr.add_checkbutton(label="ALMA 均线（丝带开启时替代 MA）", variable=self._v_alma,
                            command=self._on_trend_menu)
+        m.add_cascade(label="趋势叠加", menu=tr)
         sk = tk.Menu(m, tearoff=0, bg=PANEL, fg=TEXT,
                      activebackground=LINE, activeforeground=TEXT,
                      selectcolor=TEXT)
@@ -1343,26 +1344,10 @@ class QuoteWidget:
         sk.add_separator()
         sk.add_checkbutton(label="雪花飘落（很淡）", variable=self._v_snow,
                            command=self._on_skin_menu)
-        # 子菜单用「命令 + 自绘白色 ▸ + 另开菜单」：Tk 原生 cascade 箭头是系统黑色，暗色底上看不见
-        subs, sub_pos = [], {}
-
-        def _add_sub(label, sub):
-            idx = 0 if m.index("end") is None else m.index("end") + 1
-            subs.append((idx, sub))
-            m.add_command(label=label + "  ▸",
-                          command=lambda sb=sub: self._open_submenu(sb, sub_pos.get(id(sb)), e))
-        _add_sub("趋势叠加", tr)
-        _add_sub("皮肤", sk)
+        m.add_cascade(label="皮肤", menu=sk)
         m.add_command(label="最小化到托盘", command=self._minimize_to_tray)
         m.add_separator()
         m.add_command(label="退出", command=self._quit)
-        try:                              # 菜单弹出前先算好二级菜单的坐标
-            m.update_idletasks()
-            _mw = m.winfo_reqwidth()
-            for idx, sub in subs:
-                sub_pos[id(sub)] = (e.x_root + _mw + 2, e.y_root + m.yposition(idx))
-        except Exception:
-            pass
         # 菜单打开期间 / 选完菜单项的瞬间，都不算「点了窗口外」
         self._menu_guard_until = time.time() + 15.0
         try:
@@ -1370,22 +1355,6 @@ class QuoteWidget:
         finally:
             m.grab_release()
             self._menu_guard_until = time.time() + 0.4
-
-    def _open_submenu(self, sub, pos, e):
-        """弹出二级菜单（替代原生 cascade，箭头可自绘为白色）。"""
-        self._menu_guard_until = time.time() + 15.0
-        x, y = pos if pos else (e.x_root + 160, e.y_root + 100)
-        sw, sh = self.root.winfo_screenwidth(), self.root.winfo_screenheight()
-        x = max(0, min(x, sw - sub.winfo_reqwidth() - 6))
-        y = max(0, min(y, sh - sub.winfo_reqheight() - 6))
-
-        def _pop():
-            self._menu_guard_until = time.time() + 15.0
-            try:
-                sub.tk_popup(x, y)
-            finally:
-                self._menu_guard_until = time.time() + 0.4
-        self.root.after(20, _pop)
 
     def _toggle_theme(self):
         """切换亮色/暗色主题，更新所有控件配色后重绘。"""
