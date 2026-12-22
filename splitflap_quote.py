@@ -3161,6 +3161,7 @@ def main() -> int:
         return 0
 
     root = tk.Tk()
+    root.withdraw()                     # 建完立刻隐藏：避免初始化耗时期间露出 Tk 默认白窗
     root.title("行情小窗")
     QuoteWidget(root, symbol=args.symbol, debug=args.debug)
     root.mainloop()
