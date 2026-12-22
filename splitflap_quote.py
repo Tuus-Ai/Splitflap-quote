@@ -1333,7 +1333,8 @@ class QuoteWidget:
                            command=self._on_trend_menu)
         tr.add_checkbutton(label="ALMA 均线（丝带开启时替代 MA）", variable=self._v_alma,
                            command=self._on_trend_menu)
-        m.add_cascade(label="趋势叠加", menu=tr)
+        _arrow = "" if LIGHT else "  ▸"       # 暗色下系统自带的子菜单箭头是黑的，补一个亮色箭头
+        m.add_cascade(label="趋势叠加" + _arrow, menu=tr)
         sk = tk.Menu(m, tearoff=0, bg=PANEL, fg=TEXT,
                      activebackground=LINE, activeforeground=TEXT,
                      selectcolor=TEXT)
@@ -1344,7 +1345,7 @@ class QuoteWidget:
         sk.add_separator()
         sk.add_checkbutton(label="雪花飘落（很淡）", variable=self._v_snow,
                            command=self._on_skin_menu)
-        m.add_cascade(label="皮肤", menu=sk)
+        m.add_cascade(label="皮肤" + _arrow, menu=sk)
         m.add_command(label="最小化到托盘", command=self._minimize_to_tray)
         m.add_separator()
         m.add_command(label="退出", command=self._quit)
