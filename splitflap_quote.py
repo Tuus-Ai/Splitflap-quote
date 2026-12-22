@@ -733,10 +733,14 @@ def compute_ma(bars, n):
 
 
 # ---- 趋势信号（Trend SS / TSS 精简版）----
-TREND_LEN = 8
+TREND_LEN = 8                    # 兜底（正常按周期查 TREND_PARAMS）
 TREND_MULT = 1.5
-TREND_DAY_LEN = 12               # 日K 默认灵敏度调低（翻转更少）
-TREND_DAY_MULT = 2.0
+# 按周期自动切默认档：(平滑长度, 幅度倍数)；周期越长，平滑越长、触发越钝
+TREND_PARAMS = {
+    "day": (12, 2.0),
+    "week": (16, 2.5),
+    "month": (20, 3.0),
+}
 TREND_OFFSET = 0.925
 TREND_SIGMA = 6.0
 ALMA_MED = (32, 0.8, 5.0)
@@ -772,7 +776,7 @@ def compute_trend(bars, confirm_close=True, period=None):
     n = len(bars)
     if n < 2:
         return None
-    t_len, t_mult = (TREND_DAY_LEN, TREND_DAY_MULT) if period == "day" else (TREND_LEN, TREND_MULT)
+    t_len, t_mult = TREND_PARAMS.get(period, (TREND_LEN, TREND_MULT))
     src = [b[2] for b in bars]                       # source = close
     movement = [0.0] + [abs(src[i] - src[i - 1]) for i in range(1, n)]
     smooth = alma(movement, t_len, TREND_OFFSET, TREND_SIGMA)
