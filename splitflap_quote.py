@@ -2159,59 +2159,6 @@ def _xmas_snowflake(d, cx, cy, r, color, alpha=210):
                    fill=col, width=max(1, int(0.65 * SS)))
 
 
-def _xmas_overlay(fw, fh, sc):
-    """圣诞皮肤的「超出框」装饰层（最终像素尺寸、画在圆角遮罩与描边之后）：
-    顶角鹿角线稿 + 右下角小袜子 + 深色模式四角极淡雪松剪影。"""
-    deco = Image.new("RGBA", (fw, fh), (0, 0, 0, 0))
-    dd = ImageDraw.Draw(deco)
-    acc = xmas_accent()
-    pine = (84, 146, 112) if not LIGHT else (72, 116, 90)
-
-    def px(pts, mir=False, off=(0, 0)):
-        return [((((W - x) if mir else x) + off[0]) * sc, (y + off[1]) * sc) for x, y in pts]
-
-    # 顶角鹿角（左右对称）
-    beams = [
-        [(23, 24), (17, 16), (13, 8), (10, -1)],
-        [(17, 16), (7, 13), (1, 8)],
-        [(13, 8), (3, 5), (0, 1)],
-        [(18, 18), (26, 13), (29, 6)],
-    ]
-    lw = max(2, int(1.5 * sc))
-    for mir in (False, True):
-        for pts in beams:
-            dd.line(px(pts, mir, (1.3, 1.9)), fill=(0, 0, 0, 70), width=lw, joint="curve")
-    for mir in (False, True):
-        for pts in beams:
-            dd.line(px(pts, mir), fill=acc + (235,), width=lw, joint="curve")
-
-    # 右下角小袜子（金边 + 松绿袜身）
-    sock = [(362, 472), (370, 472), (370, 486), (366, 492), (360, 490), (361, 482)]
-    cuff = (360, 464, 371, 471)
-    dd.polygon(px(sock, off=(1.3, 1.9)), fill=(0, 0, 0, 60))
-    dd.rounded_rectangle(((cuff[0] + 1.3) * sc, (cuff[1] + 1.9) * sc,
-                          (cuff[2] + 1.3) * sc, (cuff[3] + 1.9) * sc),
-                         radius=2 * sc, fill=(0, 0, 0, 60))
-    dd.polygon(px(sock), fill=pine + (235,))
-    dd.line(px(sock + [sock[0]]), fill=acc + (245,), width=max(2, int(1.1 * sc)), joint="curve")
-    dd.rounded_rectangle((cuff[0] * sc, cuff[1] * sc, cuff[2] * sc, cuff[3] * sc),
-                         radius=2 * sc, fill=acc + (250,))
-
-    # 深色模式：底角极淡雪松剪影
-    if not LIGHT:
-        tree_col = (30, 54, 42, 210)
-        for bx, sgn in ((10, 1), (W - 10, -1)):
-            base_y = H - 6
-            dd.polygon(px([(bx, base_y - 26), (bx - 7, base_y - 14), (bx - 3, base_y - 14),
-                           (bx - 9, base_y - 5), (bx - 4, base_y - 5), (bx - 10, base_y),
-                           (bx + 10, base_y), (bx + 4, base_y - 5), (bx + 9, base_y - 5),
-                           (bx + 3, base_y - 14), (bx + 7, base_y - 14)]),
-                      fill=tree_col)
-            dd.rectangle(((bx - 1.4) * sc, (base_y - 1) * sc, (bx + 1.4) * sc, (base_y + 4) * sc),
-                         fill=tree_col)
-    return deco
-
-
 def _xmas_tree(d, cx, cy, r, color, alpha=235):
     """极简圣诞树线稿（单色，不依赖字体字形，避免豆腐块）。r≈半宽。"""
     w = max(1, int(0.85 * SS))
@@ -2406,7 +2353,8 @@ def _render(state: dict, scale: float) -> Image.Image:
         d.line(((pad + 38) * SS, 7.5 * SS, (right - 24) * SS, 7.5 * SS),
                fill=_acc + (150,), width=ew0)
         # 右上角小圣诞树 + 标题旁小雪花
-        _xmas_tree(d, W - 10, 57, 3.6, _acc, 235)
+        _tr = 3.6
+        _xmas_tree(d, W - 10, ny + 0.35 * _tr, _tr, _acc, 235)   # 树的重心与状态文字中线对齐
         _xmas_snowflake(d, pad + 11 + nw + text_size(d, state["code"], f_code)[0] / SS + 10,
                         ny, 3.1, _acc, 215)
         # 四角静态雪线稿 + 边缘极淡小点
@@ -2566,8 +2514,6 @@ def _render(state: dict, scale: float) -> Image.Image:
     ImageDraw.Draw(out).rounded_rectangle(
         (0, 0, fw - 1, fh - 1), radius=22, outline=CARD_STROKE, width=1)
     img = Image.alpha_composite(img, out)
-    if XMAS:                              # 超出圆角框的圣诞装饰（鹿角 / 袜子 / 雪松剪影）
-        img = Image.alpha_composite(img, _xmas_overlay(fw, fh, fw / W))
     return img
 
 
