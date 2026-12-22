@@ -2661,14 +2661,14 @@ def _draw_chart(img, d, state, x, y, w, h):
                 _lx += 13 + _w + 12
         # ③ BUY / SELL 标签：小圆角矩形 + 等宽字体；BUY 在 K 线下方，SELL 在上方
         if show_trend and trend:
-            _f_sig = font(F_MONO, 6)
+            _f_sig = font(F_MONO, 7)
             if LIGHT:
                 c_buy = (10, 96, 54)        # 浅色：淡色底 + 深色字（字更深一档，尺寸不变）
                 c_sell = (146, 30, 25)
             else:
                 c_buy = (60, 180, 116)      # 深色：深底 + 亮字（比之前再深一档）
                 c_sell = (220, 84, 76)
-            _lab_h = 11
+            _lab_h = 13
             _used = []                  # 已画标签的矩形，重叠就跳过（300 根时不糊成一片）
             _sig_cx = []                # 已画标签的水平中心，靠太近的跳过
             _arange = trend.get("arange") or [None] * n
@@ -2678,7 +2678,7 @@ def _draw_chart(img, d, state, x, y, w, h):
                     return
                 px = x + idx * bw + bw / 2
                 tw_ = text_size(d, txt, _f_sig)[0] / SS
-                lw = tw_ + 8
+                lw = tw_ + 10
                 # 用自适应幅度换算像素间距，保证标签与 K 线留 6~8px 安全距离
                 ar = _arange[idx] if idx < len(_arange) else None
                 gap = min(8.0, max(6.0, (ar / rng * h * 0.5) if ar else 0))
@@ -2701,7 +2701,7 @@ def _draw_chart(img, d, state, x, y, w, h):
                 _used.append((lx, ly, lx + lw, ly + _lab_h))
                 _sig_cx.append(px)
                 # 两边统一：同色系「浅底 + 深字」（浅色主题底更浅） /「深底 + 亮字」（深色主题底更深）
-                rrect(d, (lx * SS, ly * SS, (lx + lw) * SS, (ly + _lab_h) * SS), r=3,
+                rrect(d, (lx * SS, ly * SS, (lx + lw) * SS, (ly + _lab_h) * SS), r=4,
                       fill=mix(col, CARD_BG, 0.28 if LIGHT else 0.20))
                 put(d, (lx + lw / 2, ly + _lab_h / 2 - 0.5), txt, _f_sig, col, "mm")
 
