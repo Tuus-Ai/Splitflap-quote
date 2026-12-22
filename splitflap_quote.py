@@ -542,8 +542,8 @@ def fetch_5day(symbol: str) -> tuple[list[tuple[str, float]], float | None]:
         return [], None
 
 
-def fetch_kline(symbol: str, period: str = "day", count: int = 260) -> list[tuple[str, float, float, float, float, float]]:
-    """K 线。返回 [(日期, 开, 收, 高, 低, 成交量)]，按日期升序。"""
+def fetch_kline(symbol: str, period: str = "day", count: int = 260) -> list[tuple[str, float, float, float, float]]:
+    """K 线。返回 [(日期, 开, 收, 高, 低)]，按日期升序。"""
     csym = _chart_sym(symbol)
     try:
         row = json.loads(http(
@@ -553,8 +553,7 @@ def fetch_kline(symbol: str, period: str = "day", count: int = 260) -> list[tupl
         out = []
         for p in pts:
             try:
-                vol = float(p[5]) if len(p) > 5 and p[5] not in ("", None) else 0.0
-                out.append((p[0], float(p[1]), float(p[2]), float(p[3]), float(p[4]), vol))
+                out.append((p[0], float(p[1]), float(p[2]), float(p[3]), float(p[4])))
             except (ValueError, IndexError):
                 continue
         return out
@@ -965,8 +964,7 @@ class QuoteWidget:
         self.notice = ""               # 临时提示（如「已在自选」/「自选已满」）
         # 趋势叠加（Trend SS）：默认全关；只看日K/周K/月K
         self.show_trend = True         # filter 线 + BUY/SELL 标签（默认开启）
-        self.show_ribbon = False       # 趋势丝带（多条 ALMA 叠成渐变带，默认关，避免和 MA 抢）
-        self.show_vp = False           # 成交量分布（Volume Profile，默认关，避免盖住右侧 K 线）
+        self.show_ribbon = False       # 趋势丝带（ALMA 包络渐变带，默认关，避免和 MA 抢）
         self.trend_paint = False       # 蜡烛染色（默认关，避免「好像有点变色」）
         self.show_alma = False         # ALMA 中/长均线（默认关，别和 MA5/20/60 抢）
         self._trend_cache = None       # (kline 列表引用, 结果) 缓存
@@ -1037,7 +1035,6 @@ class QuoteWidget:
 
         self._v_trend = tk.BooleanVar(value=True)
         self._v_ribbon = tk.BooleanVar(value=False)
-        self._v_vp = tk.BooleanVar(value=False)
         self._v_paint = tk.BooleanVar(value=False)
         self._v_alma = tk.BooleanVar(value=False)
         self._tray = None          # pystray 图标实例
@@ -1270,8 +1267,6 @@ class QuoteWidget:
         m.add_command(label=f"编辑 watchlist.json（共 {len(self.watch)} 只）",
                       command=self._edit_watchfile)
         m.add_command(label="重新加载自选", command=self._reload_watch)
-        m.add_checkbutton(label="成交量分布", variable=self._v_vp,
-                          command=self._on_vp_menu)
         m.add_separator()
         tr = tk.Menu(m, tearoff=0, bg=PANEL, fg=TEXT,
                      activebackground=LINE, activeforeground=TEXT,
@@ -1315,10 +1310,6 @@ class QuoteWidget:
             val = None
         self._trend_cache = (key, val)
         return val
-
-    def _on_vp_menu(self):
-        self.show_vp = bool(self._v_vp.get())
-        self.draw()
 
     def _on_trend_menu(self):
         """菜单里三个开关变了 → 同步属性并立即重绘。"""
@@ -1901,7 +1892,6 @@ class QuoteWidget:
             "vwap": self.vwap if self.period == "min" else [],
             "trend": trend, "show_trend": self.show_trend,
             "show_ribbon": self.show_ribbon,
-            "show_vp": self.show_vp,
             "trend_paint": self.trend_paint, "show_alma": self.show_alma,
             "crosshair": None, "footer": foot, "axis_ticks": axis_ticks,
             "ma5": ma5, "ma20": ma20, "ma60": ma60,
@@ -2441,72 +2431,6 @@ def _no_data(d, x, y, w, h):
     put(d, (x + w / 2, y + h / 2), "暂无数据", font_cjk(9), C_TEXT3, "mm")
 
 
-def _volume_profile(img, bars, x, y, w, h, lo, rng, bins=24):
-    """成交量分布（Volume Profile）：把每根 K 线的成交量按高低区间摊到价格分箱，
-    在图表右侧画横向柱（高于 POC 蓝 / 低于 POC 紫），半透明叠在蜡烛上。"""
-    pmin = min(b[4] for b in bars)
-    pmax = max(b[3] for b in bars)
-    if pmax <= pmin:
-        return
-    vol = [0.0] * bins
-    step = (pmax - pmin) / bins
-    for b in bars:
-        v = b[5] if len(b) > 5 and isinstance(b[5], (int, float)) else 0.0
-        if v <= 0:
-            continue
-        i0 = max(0, min(bins - 1, int((b[4] - pmin) / step)))
-        i1 = max(0, min(bins - 1, int((b[3] - pmin) / step)))
-        wgt = v / (i1 - i0 + 1)
-        for j in range(i0, i1 + 1):
-            vol[j] += wgt
-    if max(vol) <= 0:
-        return
-    # 平滑两遍，出轮廓
-    for _ in range(2):
-        sm = list(vol)
-        for j in range(bins):
-            a = vol[j - 1] if j > 0 else vol[j]
-            c = vol[j + 1] if j < bins - 1 else vol[j]
-            sm[j] = (a + 2 * vol[j] + c) / 4.0
-        vol = sm
-    vmax = max(vol) or 1.0
-    poc = max(range(bins), key=lambda j: vol[j])
-
-    max_w = w * 0.24
-    right = x + w
-    ov = Image.new("RGBA", img.size, (0, 0, 0, 0))
-    od = ImageDraw.Draw(ov)
-    c_up = (88, 156, 255) if not LIGHT else (64, 116, 220)
-    c_dn = (156, 112, 250) if not LIGHT else (136, 92, 222)
-    tips = []
-    for j in range(bins):
-        y0 = y + h - (pmin + (j + 1) * step - lo) / rng * h
-        y1 = y + h - (pmin + j * step - lo) / rng * h
-        y0 = max(y, min(y + h, y0))
-        y1 = max(y, min(y + h, y1))
-        if y1 <= y0:
-            continue
-        frac = vol[j] / vmax
-        bw_ = max(1.0, frac * max_w)
-        c = c_up if j >= poc else c_dn
-        alpha = int(38 + 58 * frac)
-        od.rectangle(((right - bw_) * SS, y0 * SS, right * SS, y1 * SS),
-                     fill=c + (min(120, alpha),))
-        tips.append((right - bw_, (y0 + y1) / 2, c))
-    # 轮廓线
-    if len(tips) >= 2:
-        for k in range(1, len(tips)):
-            od.line((tips[k - 1][0] * SS, tips[k - 1][1] * SS,
-                     tips[k][0] * SS, tips[k][1] * SS),
-                    fill=tips[k][2] + (170,), width=max(1, int(1.0 * SS)))
-    # POC 虚线（贯穿图表，很淡）
-    yp = y + h - (pmin + (poc + 0.5) * step - lo) / rng * h
-    yp = max(y, min(y + h, yp))
-    od.line((x * SS, yp * SS, right * SS, yp * SS), fill=(255, 209, 102, 70),
-            width=max(1, int(0.9 * SS)))
-    img.alpha_composite(ov)
-
-
 def _draw_chart(img, d, state, x, y, w, h):
     if state["chart_kind"] == "min":
         series = state["minute"]
@@ -2591,31 +2515,65 @@ def _draw_chart(img, d, state, x, y, w, h):
         bw = w / n
         cw = max(1.2, bw * 0.62)
 
-        # ③ 趋势丝带（可选）：多条 ALMA 叠成带，上涨段紫蓝 / 下跌段红
+        # ③ 趋势丝带（可选）：ALMA 包络带，像分时面积一样「上沿线 + 向下渐变填充」
         if show_ribbon and trend:
-            rib_up = ((142, 134, 255, 150) if not LIGHT else (100, 92, 226, 145))
-            rib_dn = ((250, 100, 100, 145) if not LIGHT else (218, 70, 70, 140))
-            rw = max(1, int(1.0 * SS))
-            for arr in trend.get("ribbon", []):
-                prev_pt = None
-                prev_v = None
-                c = rib_up
-                for i in range(n):
-                    v = arr[i] if i < len(arr) else None
-                    if v is None:
-                        prev_pt, prev_v = None, None
-                        continue
-                    pt = (x + i * bw + bw / 2, y + h - (v - lo) / rng * h)
-                    if prev_pt is not None:
-                        if v > prev_v:
-                            c = rib_up
-                        elif v < prev_v:
-                            c = rib_dn
-                        d.line((prev_pt[0] * SS, prev_pt[1] * SS, pt[0] * SS, pt[1] * SS),
-                               fill=c, width=rw)
-                    prev_pt, prev_v = pt, v
-
-        for i, (_dt, o, cl, bh, bl, _v) in enumerate(bars):
+            rib = trend.get("ribbon") or []
+            top_y, bot_y, cen_y = {}, {}, {}
+            for i in range(n):
+                vs = [arr[i] for arr in rib if i < len(arr) and arr[i] is not None]
+                if vs:
+                    tv, bv = max(vs), min(vs)
+                    top_y[i] = y + h - (tv - lo) / rng * h
+                    bot_y[i] = y + h - (bv - lo) / rng * h
+                    cen_y[i] = y + h - ((tv + bv) / 2 - lo) / rng * h
+            idxs = sorted(top_y)
+            if len(idxs) >= 2:
+                pw_, ph_ = int(w * SS), int(h * SS)
+                if pw_ > 0 and ph_ > 0:
+                    xsi = np.array(idxs, dtype=float)
+                    ty = np.array([top_y[i] for i in idxs]) - y
+                    by_ = np.array([bot_y[i] for i in idxs]) - y
+                    cy_ = np.array([cen_y[i] for i in idxs]) - y
+                    idx_f = (np.arange(pw_, dtype=float) + 0.5) / SS / bw - 0.5
+                    in_cols = (idx_f >= xsi[0]) & (idx_f <= xsi[-1])
+                    ti = np.interp(idx_f, xsi, ty) * SS
+                    bi = np.interp(idx_f, xsi, by_) * SS
+                    ci = np.interp(idx_f, xsi, cy_)
+                    rising = np.diff(ci, prepend=ci[0]) < 0      # y 变小 = 上涨
+                    c_up = np.array((132, 124, 255) if not LIGHT else (104, 96, 228))
+                    c_dn = np.array((250, 100, 100) if not LIGHT else (218, 76, 76))
+                    cols = np.where(rising[:, None], c_up[None, :], c_dn[None, :])
+                    yy = np.arange(ph_)[:, None]
+                    span = np.maximum(1.0, bi - ti)
+                    frac = np.clip((yy - ti[None, :]) / span[None, :], 0, 1)
+                    inside = (yy >= ti[None, :]) & (yy <= bi[None, :]) & in_cols[None, :]
+                    alpha = np.where(inside, (1 - frac) ** 1.1 * 0.78 * 255, 0)
+                    arr_np = np.zeros((ph_, pw_, 4), dtype=np.uint8)
+                    arr_np[:, :, :3] = cols[None, :, :]
+                    arr_np[:, :, 3] = alpha.astype(np.uint8)
+                    img.alpha_composite(Image.fromarray(arr_np, "RGBA"),
+                                        (int(x * SS), int(y * SS)))
+                # 上沿线（实线，按斜率变色）；下沿淡一点
+                r_hot = ((150, 140, 255, 230) if not LIGHT else (104, 96, 228, 225))
+                r_dn = ((255, 104, 104, 225) if not LIGHT else (218, 76, 76, 220))
+                u_soft = ((120, 112, 220, 90) if not LIGHT else (120, 108, 214, 85))
+                d_soft = ((220, 92, 92, 90) if not LIGHT else (214, 88, 88, 85))
+                w_hot, w_soft = max(1, int(1.2 * SS)), max(1, int(0.9 * SS))
+                for pts, hot in ((top_y, True), (bot_y, False)):
+                    prev = None
+                    for i in idxs:
+                        pt = (x + i * bw + bw / 2, pts[i])
+                        if prev is not None:
+                            p0, v0 = prev
+                            up = pt[1] < p0[1]
+                            if hot:
+                                c = r_hot if up else r_dn
+                            else:
+                                c = u_soft if up else d_soft
+                            d.line((p0[0] * SS, p0[1] * SS, pt[0] * SS, pt[1] * SS),
+                                   fill=c, width=w_hot if hot else w_soft)
+                        prev = (pt, pts[i])
+        for i, (_dt, o, cl, bh, bl) in enumerate(bars):
             cx = x + i * bw + bw / 2
             yh = y + h - (bh - lo) / rng * h
             yl = y + h - (bl - lo) / rng * h
@@ -2671,10 +2629,6 @@ def _draw_chart(img, d, state, x, y, w, h):
                         _dashed_line(d, mpts[j - 1][0], mpts[j - 1][1],
                                      mpts[j][0], mpts[j][1], ca,
                                      width=max(1, int(1.0 * SS)), dash=6, gap=4)
-
-        # 成交量分布（Volume Profile）：右侧横向柱，按可见 K 线的成交量摊到价格分箱
-        if state.get("show_vp") and n >= 5 and all(len(b) > 5 for b in bars):
-            _volume_profile(img, bars, x, y, w, h, lo, rng)
 
         # MA 均线（5/25/250）
         _ma_cols = {
