@@ -964,7 +964,7 @@ class QuoteWidget:
         self.notice = ""               # 临时提示（如「已在自选」/「自选已满」）
         # 趋势叠加（Trend SS）：默认全关；只看日K/周K/月K
         self.show_trend = True         # filter 线 + BUY/SELL 标签（默认开启）
-        self.show_ribbon = False       # 趋势丝带（ALMA 包络渐变带，默认关，避免和 MA 抢）
+        self.show_ribbon = True        # 趋势丝带（ALMA 包络渐变带：涨紫蓝 / 跌绿，默认开启）
         self.trend_paint = False       # 蜡烛染色（默认关，避免「好像有点变色」）
         self.show_alma = False         # ALMA 中/长均线（默认关，别和 MA5/20/60 抢）
         self._trend_cache = None       # (kline 列表引用, 结果) 缓存
@@ -1034,7 +1034,7 @@ class QuoteWidget:
         root.bind("<Down>", lambda _e: self._watch_key(1))
 
         self._v_trend = tk.BooleanVar(value=True)
-        self._v_ribbon = tk.BooleanVar(value=False)
+        self._v_ribbon = tk.BooleanVar(value=True)
         self._v_paint = tk.BooleanVar(value=False)
         self._v_alma = tk.BooleanVar(value=False)
         self._tray = None          # pystray 图标实例
@@ -2541,7 +2541,7 @@ def _draw_chart(img, d, state, x, y, w, h):
                     ci = np.interp(idx_f, xsi, cy_)
                     rising = np.diff(ci, prepend=ci[0]) < 0      # y 变小 = 上涨
                     c_up = np.array((132, 124, 255) if not LIGHT else (104, 96, 228))
-                    c_dn = np.array((250, 100, 100) if not LIGHT else (218, 76, 76))
+                    c_dn = np.array((64, 205, 130) if not LIGHT else (32, 150, 86))
                     cols = np.where(rising[:, None], c_up[None, :], c_dn[None, :])
                     yy = np.arange(ph_)[:, None]
                     span = np.maximum(1.0, bi - ti)
@@ -2555,9 +2555,9 @@ def _draw_chart(img, d, state, x, y, w, h):
                                         (int(x * SS), int(y * SS)))
                 # 上沿线（实线，按斜率变色）；下沿淡一点
                 r_hot = ((150, 140, 255, 230) if not LIGHT else (104, 96, 228, 225))
-                r_dn = ((255, 104, 104, 225) if not LIGHT else (218, 76, 76, 220))
+                r_dn = ((84, 220, 148, 230) if not LIGHT else (36, 156, 90, 225))
                 u_soft = ((120, 112, 220, 90) if not LIGHT else (120, 108, 214, 85))
-                d_soft = ((220, 92, 92, 90) if not LIGHT else (214, 88, 88, 85))
+                d_soft = ((60, 180, 115, 95) if not LIGHT else (60, 160, 100, 90))
                 w_hot, w_soft = max(1, int(1.2 * SS)), max(1, int(0.9 * SS))
                 for pts, hot in ((top_y, True), (bot_y, False)):
                     prev = None
