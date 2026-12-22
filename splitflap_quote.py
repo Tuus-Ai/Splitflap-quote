@@ -2663,11 +2663,11 @@ def _draw_chart(img, d, state, x, y, w, h):
         if show_trend and trend:
             _f_sig = font(F_MONO, 6)
             if LIGHT:
-                c_buy = (22, 122, 72)
-                c_sell = (176, 42, 36)
+                c_buy = (14, 108, 62)       # 浅色：淡色底 + 深色字
+                c_sell = (158, 38, 33)
             else:
-                c_buy = (72, 200, 130)
-                c_sell = (240, 96, 88)
+                c_buy = (60, 180, 116)      # 深色：深底 + 亮字（比之前再深一档）
+                c_sell = (220, 84, 76)
             _lab_h = 11
             _used = []                  # 已画标签的矩形，重叠就跳过（300 根时不糊成一片）
             _sig_cx = []                # 已画标签的水平中心，靠太近的跳过
@@ -2700,14 +2700,10 @@ def _draw_chart(img, d, state, x, y, w, h):
                     return
                 _used.append((lx, ly, lx + lw, ly + _lab_h))
                 _sig_cx.append(px)
-                if LIGHT:
-                    rrect(d, (lx * SS, ly * SS, (lx + lw) * SS, (ly + _lab_h) * SS), r=3,
-                          fill=col + (255,))
-                    put(d, (lx + lw / 2, ly + _lab_h / 2 - 0.5), txt, _f_sig, (255, 255, 255), "mm")
-                else:
-                    rrect(d, (lx * SS, ly * SS, (lx + lw) * SS, (ly + _lab_h) * SS), r=3,
-                          fill=mix(col, CARD_BG, 0.22))
-                    put(d, (lx + lw / 2, ly + _lab_h / 2 - 0.5), txt, _f_sig, col, "mm")
+                # 两边统一：同色系「浅底 + 深字」（浅色主题底更浅） /「深底 + 亮字」（深色主题底更深）
+                rrect(d, (lx * SS, ly * SS, (lx + lw) * SS, (ly + _lab_h) * SS), r=3,
+                      fill=mix(col, CARD_BG, 0.28 if LIGHT else 0.20))
+                put(d, (lx + lw / 2, ly + _lab_h / 2 - 0.5), txt, _f_sig, col, "mm")
 
             for i in trend.get("bull", []):
                 _sig_label(i, "BUY", c_buy, above=False)
