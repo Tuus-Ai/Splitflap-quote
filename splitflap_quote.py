@@ -695,6 +695,8 @@ def compute_ma(bars, n):
 GREY_TREND = (128, 128, 136)      # 中性趋势（trend == 0）的染色/发光色
 TREND_LEN = 8
 TREND_MULT = 1.5
+TREND_DAY_LEN = 12               # 日K 默认灵敏度调低（翻转更少）
+TREND_DAY_MULT = 2.0
 TREND_OFFSET = 0.925
 TREND_SIGMA = 6.0
 ALMA_MED = (32, 0.8, 5.0)
@@ -721,7 +723,7 @@ def alma(values, length, offset=0.8, sigma=5.0):
     return out
 
 
-def compute_trend(bars, confirm_close=True):
+def compute_trend(bars, confirm_close=True, period=None):
     """Trend SS 精简实现：自适应滤波趋势线 + 翻转 BUY/SELL 信号。
 
     返回 dict（filter/trend/alma_med/alma_long 与 bars 等长；bull/bear 是下标列表）；
@@ -730,9 +732,10 @@ def compute_trend(bars, confirm_close=True):
     n = len(bars)
     if n < 2:
         return None
+    t_len, t_mult = (TREND_DAY_LEN, TREND_DAY_MULT) if period == "day" else (TREND_LEN, TREND_MULT)
     src = [b[2] for b in bars]                       # source = close
     movement = [0.0] + [abs(src[i] - src[i - 1]) for i in range(1, n)]
-    smooth = alma(movement, TREND_LEN, TREND_OFFSET, TREND_SIGMA)
+    smooth = alma(movement, t_len, TREND_OFFSET, TREND_SIGMA)
 
     # filter：一阶非线性自适应滤波
     filt = []
@@ -743,7 +746,7 @@ def compute_trend(bars, confirm_close=True):
         if sm is None:
             f = prev
         else:
-            ar = sm * TREND_MULT
+            ar = sm * t_mult
             arange[i] = ar
             if src[i] > prev + ar:
                 f = src[i] - ar
@@ -1301,11 +1304,11 @@ class QuoteWidget:
 
     def _trend_data(self):
         """趋势信号（TSS）— 只在 kline 数据变了才重算（缓存按列表对象判断）。"""
-        key = self.kline
-        if self._trend_cache is not None and self._trend_cache[0] is key:
+        key = (self.kline, self.period)
+        if self._trend_cache is not None and self._trend_cache[0] == key:
             return self._trend_cache[1]
         try:
-            val = compute_trend(key) if key else None
+            val = compute_trend(self.kline, period=self.period) if self.kline else None
         except Exception:
             val = None
         self._trend_cache = (key, val)
@@ -2539,42 +2542,55 @@ def _draw_chart(img, d, state, x, y, w, h):
                     ti = np.interp(idx_f, xsi, ty) * SS
                     bi = np.interp(idx_f, xsi, by_) * SS
                     ci = np.interp(idx_f, xsi, cy_)
-                    rising = np.diff(ci, prepend=ci[0]) < 0      # y 变小 = 上涨
+                    # 用 3 根 K 的平滑斜率决定颜色：横盘（斜率很小）发灰且更透明，避免紫/绿交叠糊成一片
+                    kc = max(1, int(round(3 * bw * SS)))
+                    dci = np.zeros(pw_)
+                    if pw_ > kc:
+                        dci[kc:] = ci[kc:] - ci[:-kc]
+                    st = np.zeros(pw_, dtype=np.int8)
+                    st[dci < -1.6] = 1        # y 变小 = 上涨
+                    st[dci > 1.6] = -1        # y 变大 = 下跌
                     c_up = np.array((132, 124, 255) if not LIGHT else (104, 96, 228))
                     c_dn = np.array((64, 205, 130) if not LIGHT else (32, 150, 86))
-                    cols = np.where(rising[:, None], c_up[None, :], c_dn[None, :])
+                    c_nt = np.array((150, 154, 164) if not LIGHT else (136, 142, 152))
+                    cols = np.where((st == 1)[:, None], c_up[None, :],
+                                    np.where((st == -1)[:, None], c_dn[None, :], c_nt[None, :]))
                     yy = np.arange(ph_)[:, None]
                     span = np.maximum(1.0, bi - ti)
                     frac = np.clip((yy - ti[None, :]) / span[None, :], 0, 1)
                     inside = (yy >= ti[None, :]) & (yy <= bi[None, :]) & in_cols[None, :]
                     a_max = 0.90 if LIGHT else 0.78
-                    alpha = np.where(inside, (1 - frac) ** 1.1 * a_max * 255, 0)
+                    a_scale = np.where(st == 0, 0.40, 1.0)
+                    alpha = np.where(inside, (1 - frac) ** 1.1 * a_max * a_scale[None, :] * 255, 0)
                     arr_np = np.zeros((ph_, pw_, 4), dtype=np.uint8)
                     arr_np[:, :, :3] = cols[None, :, :]
                     arr_np[:, :, 3] = alpha.astype(np.uint8)
                     img.alpha_composite(Image.fromarray(arr_np, "RGBA"),
                                         (int(x * SS), int(y * SS)))
                 # 上沿线（实线，按斜率变色）；下沿淡一点
-                r_hot = ((150, 140, 255, 230) if not LIGHT else (78, 68, 200, 255))
-                r_dn = ((84, 220, 148, 230) if not LIGHT else (18, 122, 66, 255))
-                u_soft = ((120, 112, 220, 90) if not LIGHT else (96, 86, 186, 125))
-                d_soft = ((60, 180, 115, 95) if not LIGHT else (44, 138, 88, 125))
-                w_hot = max(1, int((1.5 if LIGHT else 1.2) * SS))
-                w_soft = max(1, int((1.1 if LIGHT else 0.9) * SS))
+                r_hot = ((150, 140, 255, 230) if not LIGHT else (92, 82, 210, 230))
+                r_dn = ((84, 220, 148, 230) if not LIGHT else (24, 130, 74, 230))
+                r_nt = ((150, 154, 164, 150) if not LIGHT else (128, 134, 146, 150))
+                u_soft = ((120, 112, 220, 90) if not LIGHT else (108, 98, 194, 90))
+                d_soft = ((60, 180, 115, 95) if not LIGHT else (54, 148, 96, 95))
+                n_soft = ((150, 154, 164, 60) if not LIGHT else (136, 142, 152, 60))
+                w_hot, w_soft = max(1, int(1.2 * SS)), max(1, int(0.9 * SS))
                 for pts, hot in ((top_y, True), (bot_y, False)):
                     prev = None
-                    for i in idxs:
+                    for pos, i in enumerate(idxs):
                         pt = (x + i * bw + bw / 2, pts[i])
                         if prev is not None:
-                            p0, v0 = prev
-                            up = pt[1] < p0[1]
-                            if hot:
-                                c = r_hot if up else r_dn
+                            ref = pts[idxs[max(0, pos - 3)]]
+                            dd = pt[1] - ref
+                            if abs(dd) < 1.6:
+                                c = r_nt if hot else n_soft
+                            elif dd < 0:
+                                c = r_hot if hot else u_soft
                             else:
-                                c = u_soft if up else d_soft
-                            d.line((p0[0] * SS, p0[1] * SS, pt[0] * SS, pt[1] * SS),
+                                c = r_dn if hot else d_soft
+                            d.line((prev[0] * SS, prev[1] * SS, pt[0] * SS, pt[1] * SS),
                                    fill=c, width=w_hot if hot else w_soft)
-                        prev = (pt, pts[i])
+                        prev = pt
         for i, (_dt, o, cl, bh, bl) in enumerate(bars):
             cx = x + i * bw + bw / 2
             yh = y + h - (bh - lo) / rng * h
@@ -2662,13 +2678,14 @@ def _draw_chart(img, d, state, x, y, w, h):
         if show_trend and trend:
             _f_sig = font(F_MONO, 6)
             if LIGHT:
-                c_buy = (18, 128, 74)
-                c_sell = (192, 58, 52)
+                c_buy = (22, 122, 72)
+                c_sell = (176, 42, 36)
             else:
                 c_buy = (72, 200, 130)
                 c_sell = (240, 96, 88)
             _lab_h = 11
             _used = []                  # 已画标签的矩形，重叠就跳过（300 根时不糊成一片）
+            _sig_cx = []                # 已画标签的水平中心，靠太近的跳过
             _arange = trend.get("arange") or [None] * n
 
             def _sig_label(idx, txt, col, above, _retry=True):
@@ -2694,10 +2711,18 @@ def _draw_chart(img, d, state, x, y, w, h):
                 for ax0, ay0, ax1, ay1 in _used:
                     if not (lx + lw < ax0 or lx > ax1 or ly + _lab_h < ay0 or ly > ay1):
                         return
+                if any(abs(px - c) < lw / 2 + 6 for c in _sig_cx):
+                    return
                 _used.append((lx, ly, lx + lw, ly + _lab_h))
-                rrect(d, (lx * SS, ly * SS, (lx + lw) * SS, (ly + _lab_h) * SS), r=3,
-                      fill=mix(col, CARD_BG, 0.22))
-                put(d, (lx + lw / 2, ly + _lab_h / 2 - 0.5), txt, _f_sig, col, "mm")
+                _sig_cx.append(px)
+                if LIGHT:
+                    rrect(d, (lx * SS, ly * SS, (lx + lw) * SS, (ly + _lab_h) * SS), r=3,
+                          fill=col + (255,))
+                    put(d, (lx + lw / 2, ly + _lab_h / 2 - 0.5), txt, _f_sig, (255, 255, 255), "mm")
+                else:
+                    rrect(d, (lx * SS, ly * SS, (lx + lw) * SS, (ly + _lab_h) * SS), r=3,
+                          fill=mix(col, CARD_BG, 0.22))
+                    put(d, (lx + lw / 2, ly + _lab_h / 2 - 0.5), txt, _f_sig, col, "mm")
 
             for i in trend.get("bull", []):
                 _sig_label(i, "BUY", c_buy, above=False)
