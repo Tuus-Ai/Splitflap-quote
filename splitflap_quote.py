@@ -1726,7 +1726,7 @@ class QuoteWidget:
         px_p, py_p = px * self.k, py * self.k
         x_p, y_p = x * self.k, y * self.k
         x2_p, y2_p = x2 * self.k, y2 * self.k
-        cr_line = "#9a9aa2" if LIGHT else "#8b95a3"
+        cr_line = ("#b08a4a" if LIGHT else "#e2c58a") if XMAS else ("#9a9aa2" if LIGHT else "#8b95a3")
         c.create_line(x_p, py_p, x2_p, py_p, fill=cr_line, dash=(3, 3), tags="crosshair")
         c.create_line(px_p, y_p, px_p, y2_p, fill=cr_line, dash=(3, 3), tags="crosshair")
         # 气泡
@@ -1990,6 +1990,8 @@ class QuoteWidget:
                  ("最高", fmt(info.get("high"))), ("最低", fmt(info.get("low")))]
         st, stc = market_state(self.symbol, dt.datetime.now())
         stc_rgb = {"LIVE": C_UP, "PRE": MUTED, "AH": MUTED, "BREAK": MUTED}.get(st, DIM)
+        if XMAS and st == "BREAK":
+            stc_rgb = (236, 198, 118) if not LIGHT else (170, 128, 56)   # 圣诞：BREAK 暖金小灯点
 
         minute, prec = ([], None)
         kline = []
@@ -2138,6 +2140,25 @@ def put(d, xy, s, f, fill, anchor="lm"):
     d.text((xy[0] * SS, xy[1] * SS), s, font=f, fill=fill, anchor=anchor)
 
 
+def _xmas_snowflake(d, cx, cy, r, color, alpha=210):
+    """极简六角雪花线稿（单色）。"""
+    w = max(1, int(0.8 * SS))
+    col = tuple(color) + (alpha,)
+    for k in range(3):
+        ang = k * math.pi / 3
+        dx, dy = math.cos(ang) * r, math.sin(ang) * r
+        d.line(((cx - dx) * SS, (cy - dy) * SS, (cx + dx) * SS, (cy + dy) * SS),
+               fill=col, width=w)
+    for k in range(6):
+        ang = k * math.pi / 3
+        bx, by = cx + math.cos(ang) * r * 0.62, cy + math.sin(ang) * r * 0.62
+        for sgn in (-1, 1):
+            a2 = ang + sgn * math.pi / 3
+            d.line((bx * SS, by * SS,
+                    (bx + math.cos(a2) * r * 0.32) * SS, (by + math.sin(a2) * r * 0.32) * SS),
+                   fill=col, width=max(1, int(0.65 * SS)))
+
+
 def _xmas_tree(d, cx, cy, r, color, alpha=235):
     """极简圣诞树线稿（单色，不依赖字体字形，避免豆腐块）。r≈半宽。"""
     w = max(1, int(0.85 * SS))
@@ -2172,9 +2193,25 @@ def flap_char(img, d, x, y, ch, f, color, cw, chh, gap=2):
     """
     rrect(d, (x * SS, y * SS, (x + cw) * SS, (y + chh) * SS),
           r=max(3, int(chh * 0.10)), fill=FLAPBG + (255,))
-    if XMAS:                              # 圣诞皮肤：翻牌格上沿/下沿极细暖金线（数字颜色不动）
-        ec = (255, 214, 150, 105) if not LIGHT else (198, 158, 92, 135)
-        ew = max(1, int(0.8 * SS))
+    if XMAS:                              # 圣诞皮肤：底部渐变 + 上/下沿暖金线（数字颜色不动）
+        if not LIGHT:                     # 深色：底部一点点松绿渐变（冬夜质感）
+            c_end = (32, 60, 48)
+            for i in range(12):
+                t = i / 11.0
+                c = tuple(int(FLAPBG[k] * (1 - t) + c_end[k] * t) for k in range(3))
+                yy = y + chh * 0.58 + (chh * 0.42 - 3) * t
+                d.line(((x + 4) * SS, yy * SS, (x + cw - 4) * SS, yy * SS),
+                       fill=c + (255,), width=max(1, int(1.3 * SS)))
+        else:                             # 浅色：暖米白 → 略深的奶油（烫金感）
+            c_end = (242, 228, 202)
+            for i in range(10):
+                t = i / 9.0
+                c = tuple(int(FLAPBG[k] * (1 - t) + c_end[k] * t) for k in range(3))
+                yy = y + chh * 0.60 + (chh * 0.40 - 3) * t
+                d.line(((x + 4) * SS, yy * SS, (x + cw - 4) * SS, yy * SS),
+                       fill=c + (255,), width=max(1, int(1.3 * SS)))
+        ec = (255, 214, 150, 130) if not LIGHT else (190, 150, 84, 160)
+        ew = max(1, int(0.9 * SS))
         d.line(((x + 1) * SS, (y + 1.0) * SS, (x + cw - 1) * SS, (y + 1.0) * SS),
                fill=ec, width=ew)
         d.line(((x + 1) * SS, (y + chh - 1.0) * SS, (x + cw - 1) * SS, (y + chh - 1.0) * SS),
@@ -2303,13 +2340,35 @@ def _render(state: dict, scale: float) -> Image.Image:
     # 圣诞限定：极简装饰（顶部细线 + 右上小圣诞树 + 角落雪点）；不遮价格 / 涨跌 / 标签
     if XMAS:
         _acc = xmas_accent()
-        d.line((pad * SS, 7 * SS, (right - 24) * SS, 7 * SS),
-               fill=_acc + (125,), width=max(1, int(0.9 * SS)))
+        _pine = (78, 140, 108) if not LIGHT else (82, 124, 98)
+        ew0 = max(1, int(0.9 * SS))
+        # 顶部：左侧松枝 + 右侧暖金细带
+        d.line(((pad + 2) * SS, 7.5 * SS, (pad + 34) * SS, 7.5 * SS),
+               fill=_pine + (190,), width=ew0)
+        for _nx in (pad + 8, pad + 15, pad + 22, pad + 29):
+            d.line((_nx * SS, 7.5 * SS, (_nx - 3.2) * SS, 4.2 * SS),
+                   fill=_pine + (185,), width=max(1, int(0.7 * SS)))
+            d.line((_nx * SS, 7.5 * SS, (_nx + 3.2) * SS, 10.8 * SS),
+                   fill=_pine + (185,), width=max(1, int(0.7 * SS)))
+        d.line(((pad + 38) * SS, 7.5 * SS, (right - 24) * SS, 7.5 * SS),
+               fill=_acc + (150,), width=ew0)
+        # 右上角小圣诞树 + 标题旁小雪花
         _xmas_tree(d, W - 10, 57, 3.6, _acc, 235)
-        for _sx, _sy, _sr in ((11, 30, 1.1), (W - 11, 30, 0.95),
-                              (12, H - 27, 0.95), (W - 12, H - 25, 0.85)):
+        _xmas_snowflake(d, pad + 11 + nw + text_size(d, state["code"], f_code)[0] / SS + 10,
+                        ny, 3.1, _acc, 215)
+        # 四角静态雪线稿 + 边缘极淡小点
+        for _sx, _sy, _sr in ((12, 30, 2.6), (W - 12, 30, 2.6),
+                              (10, H - 30, 2.4), (W - 10, H - 30, 2.4)):
+            _xmas_snowflake(d, _sx, _sy, _sr, _acc, 190)
+        for _sx, _sy, _sr in ((28, 20, 0.9), (W - 28, 20, 0.9),
+                              (8, 170, 0.95), (W - 8, 170, 0.85),
+                              (8, 360, 0.85), (W - 8, 360, 0.95),
+                              (26, H - 19, 0.85), (W - 26, H - 19, 0.85)):
             d.ellipse(((_sx - _sr) * SS, (_sy - _sr) * SS, (_sx + _sr) * SS, (_sy + _sr) * SS),
                       fill=mix(_acc, CARD_BG, 0.55))
+        # 左侧极细松绿竖线（胶囊顶部裁切也会带上）
+        d.line((7 * SS, 46 * SS, 7 * SS, (H - 28) * SS),
+               fill=mix(_pine, CARD_BG, 0.72), width=max(1, int(1.0 * SS)))
 
     # ---------------- 大价格（翻页）+ 涨跌幅 ----------------
     py = ny + 17
@@ -2350,12 +2409,17 @@ def _render(state: dict, scale: float) -> Image.Image:
     f_seg = font_cjk(9, bold=True)
     for i, (label, key) in enumerate(segs):
         sx = pad + 3 + i * seg_w
+        sel_txt = TEXT
         if key == state["period"]:
-            sel_fill = mix(xmas_accent(), CARD_BG, 0.30) if XMAS else CARD_RAISE2 + (255,)
+            if XMAS:                       # 圣诞票根：松绿底 + 暖金字
+                sel_fill = ((44, 86, 66) if not LIGHT else (84, 124, 100)) + (255,)
+                sel_txt = (250, 222, 158) if not LIGHT else (252, 244, 226)
+            else:
+                sel_fill = CARD_RAISE2 + (255,)
             rrect(d, (sx * SS, (cy + 3) * SS, (sx + seg_w - 3) * SS, (cy + ch - 3) * SS),
                   r=7, fill=sel_fill)
         put(d, (sx + (seg_w - 3) / 2, cy + ch / 2), label, f_seg,
-            TEXT if key == state["period"] else C_TEXT2, "mm")
+            sel_txt if key == state["period"] else C_TEXT2, "mm")
 
     # ---------------- 走势图 ----------------
     cx0, cy0 = pad + 4, cy + ch + 8
@@ -2389,9 +2453,18 @@ def _render(state: dict, scale: float) -> Image.Image:
     for sym, nm in vis:
         sel = sym == state["symbol"]
         if sel:
-            row_fill = mix(xmas_accent(), CARD_BG, 0.22) if XMAS else CARD_RAISE + (255,)
+            if XMAS:
+                row_fill = mix((64, 124, 96) if not LIGHT else (96, 136, 112), CARD_BG, 0.30) \
+                    if not LIGHT else mix((96, 136, 112), CARD_BG, 0.26)
+                stub = (86, 156, 120) if not LIGHT else (188, 146, 70)   # 票根：松绿 / 暖金竖线
+            else:
+                row_fill = CARD_RAISE + (255,)
+                stub = None
             rrect(d, ((pad - 4) * SS, (wy - 7) * SS, (right + 4) * SS, (wy + 11) * SS),
                   r=7, fill=row_fill)
+            if stub:
+                d.rectangle(((pad - 4) * SS, (wy - 7) * SS, (pad - 2) * SS, (wy + 11) * SS),
+                            fill=stub + (255,))
         nm_txt = nm[:9]
         put(d, (pad, wy + 2), nm_txt, f_wn, TEXT if sel else C_TEXT2)
         nm_w = text_size(d, nm_txt, f_wn)[0] / SS
@@ -2650,14 +2723,20 @@ def _draw_chart(img, d, state, x, y, w, h):
         col = C_UP if vals[-1] >= b else C_DOWN
         by = y + h - (b - lo) / rng * h
         # 面积：numpy 生成「从曲线向下渐隐」的真渐变，再 alpha_composite
-        _area_gradient(img, pts, by, col, x, y, w, h)
+        area_col = col
+        if XMAS and col == C_DOWN:        # 圣诞：下跌面积偏松绿（主色语义不变）
+            area_col = (66, 134, 102)
+        _area_gradient(img, pts, by, area_col, x, y, w, h)
         d.line([(p[0] * SS, p[1] * SS) for p in pts], fill=col + (255,), width=2 * SS)
         # VWAP 均价线：灰色细线（只在分时，且长度对得上时画）
         vw = state.get("vwap") or []
         vw_ok = len(vw) == n and any(v is not None for v in vw)
         if vw_ok:
             # 均线退到辅助位置：浅色 #4A6FA5 / 深色 #6B9BD2，比主行情线细，透明度略降
-            vw_col = (74, 111, 165, 200) if LIGHT else (107, 155, 210, 200)
+            if XMAS:                      # 圣诞：均价线淡暖金
+                vw_col = (154, 122, 62, 200) if LIGHT else (214, 184, 124, 200)
+            else:
+                vw_col = (74, 111, 165, 200) if LIGHT else (107, 155, 210, 200)
             vpts = [(x + i * w / (n - 1), y + h - (v - lo) / rng * h)
                     for i, v in enumerate(vw) if v is not None]
             if len(vpts) >= 2:
@@ -2668,7 +2747,10 @@ def _draw_chart(img, d, state, x, y, w, h):
                 # 图表右上角极小均价，颜色跟均线一致（跟 MA 图例一个套路）
                 put(d, (x + w, y + 4), f"均 {last_vw:.2f}", font_cjk(7),
                     vw_col[:3], "ra")
-        zero_col = (0, 0, 0, 55) if LIGHT else (255, 255, 255, 70)
+        if XMAS:
+            zero_col = (176, 138, 72, 72) if LIGHT else (255, 214, 150, 80)
+        else:
+            zero_col = (0, 0, 0, 55) if LIGHT else (255, 255, 255, 70)
         _dashed_line(d, x, by, x + w, by, zero_col, width=max(1, int(1.2 * SS)), dash=5, gap=4)
         f_s = font(F_MONO, 7)
         put(d, (x, y + h + 13), f"max {hi - padv:.2f}", f_s, C_UP)
@@ -2897,7 +2979,8 @@ def _draw_chart(img, d, state, x, y, w, h):
                 _used.append((lx, ly, lx + lw, ly + _lab_h))
                 _sig_cx.append(px)
                 # 两边统一：同色系「浅底 + 深字」（浅色主题底更浅） /「深底 + 亮字」（深色主题底更深）
-                rrect(d, (lx * SS, ly * SS, (lx + lw) * SS, (ly + _lab_h) * SS), r=4,
+                rrect(d, (lx * SS, ly * SS, (lx + lw) * SS, (ly + _lab_h) * SS),
+                      r=6 if XMAS else 4,
                       fill=mix(col, CARD_BG, 0.28 if LIGHT else 0.20))
                 put(d, (lx + lw / 2, ly + _lab_h / 2 - 0.5), txt, _f_sig, col, "mm")
 
