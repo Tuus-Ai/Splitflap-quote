@@ -699,6 +699,9 @@ TREND_OFFSET = 0.925
 TREND_SIGMA = 6.0
 ALMA_MED = (32, 0.8, 5.0)
 ALMA_LONG = (128, 0.8, 5.0)
+RIBBON_LENS = (8, 10, 12, 14, 17, 20, 23, 26, 30, 34, 38, 43, 48, 56)   # 趋势丝带：多条 ALMA 叠成渐变带
+RIBBON_OFFSET = 0.85
+RIBBON_SIGMA = 6.0
 
 
 def alma(values, length, offset=0.8, sigma=5.0):
@@ -775,9 +778,18 @@ def compute_trend(bars, confirm_close=True):
         if bear and bear[-1] == n - 1:
             bear.pop()
 
+    ribbon = []
+    for L in RIBBON_LENS:
+        if L > n:
+            break
+        vals = alma(src, L, RIBBON_OFFSET, RIBBON_SIGMA)
+        if any(v is not None for v in vals):
+            ribbon.append(vals)
+
     return {
         "filter": filt, "trend": trend, "bull": bull, "bear": bear,
         "arange": arange,
+        "ribbon": ribbon,
         "alma_med": alma(src, *ALMA_MED),
         "alma_long": alma(src, *ALMA_LONG),
     }
@@ -952,6 +964,7 @@ class QuoteWidget:
         self.notice = ""               # 临时提示（如「已在自选」/「自选已满」）
         # 趋势叠加（Trend SS）：默认全关；只看日K/周K/月K
         self.show_trend = True         # filter 线 + BUY/SELL 标签（默认开启）
+        self.show_ribbon = True        # 趋势丝带（多条 ALMA 叠成渐变带，默认开启）
         self.trend_paint = False       # 蜡烛染色（默认关，避免「好像有点变色」）
         self.show_alma = False         # ALMA 中/长均线（默认关，别和 MA5/20/60 抢）
         self._trend_cache = None       # (kline 列表引用, 结果) 缓存
@@ -1021,6 +1034,7 @@ class QuoteWidget:
         root.bind("<Down>", lambda _e: self._watch_key(1))
 
         self._v_trend = tk.BooleanVar(value=True)
+        self._v_ribbon = tk.BooleanVar(value=True)
         self._v_paint = tk.BooleanVar(value=False)
         self._v_alma = tk.BooleanVar(value=False)
         self._tray = None          # pystray 图标实例
@@ -1259,6 +1273,8 @@ class QuoteWidget:
                      selectcolor=TEXT)
         tr.add_checkbutton(label="显示趋势信号", variable=self._v_trend,
                            command=self._on_trend_menu)
+        tr.add_checkbutton(label="趋势丝带", variable=self._v_ribbon,
+                           command=self._on_trend_menu)
         tr.add_checkbutton(label="信号蜡烛染色", variable=self._v_paint,
                            command=self._on_trend_menu)
         tr.add_checkbutton(label="显示 ALMA 均线", variable=self._v_alma,
@@ -1298,6 +1314,7 @@ class QuoteWidget:
     def _on_trend_menu(self):
         """菜单里三个开关变了 → 同步属性并立即重绘。"""
         self.show_trend = bool(self._v_trend.get())
+        self.show_ribbon = bool(self._v_ribbon.get())
         self.trend_paint = bool(self._v_paint.get())
         self.show_alma = bool(self._v_alma.get())
         self.draw()
@@ -1847,7 +1864,7 @@ class QuoteWidget:
             kind = "k"
         axis_ticks = compute_axis_ticks(self.period, minute, kline)
         trend = None
-        if kind == "k" and (self.show_trend or self.trend_paint or self.show_alma):
+        if kind == "k" and (self.show_trend or self.show_ribbon or self.trend_paint or self.show_alma):
             trend = self._trend_data()
         ma5 = compute_ma(kline, 5) if kind == "k" else []
         ma20 = compute_ma(kline, 20) if kind == "k" else []
@@ -1874,6 +1891,7 @@ class QuoteWidget:
             "watch_q": self._watch_q,
             "vwap": self.vwap if self.period == "min" else [],
             "trend": trend, "show_trend": self.show_trend,
+            "show_ribbon": self.show_ribbon,
             "trend_paint": self.trend_paint, "show_alma": self.show_alma,
             "crosshair": None, "footer": foot, "axis_ticks": axis_ticks,
             "ma5": ma5, "ma20": ma20, "ma60": ma60,
@@ -2471,6 +2489,7 @@ def _draw_chart(img, d, state, x, y, w, h):
         # 趋势叠加（Trend SS）：只在 K 线周期；开关全关时 trend=None，画法跟原来一样
         trend = state.get("trend")
         show_trend = bool(state.get("show_trend"))
+        show_ribbon = bool(state.get("show_ribbon"))
         trend_paint = bool(state.get("trend_paint"))
         show_alma = bool(state.get("show_alma"))
         # 量程包含 MA 值（MA250 可能超出蜡烛高低）+ 趋势线/ALMA
@@ -2479,6 +2498,9 @@ def _draw_chart(img, d, state, x, y, w, h):
         if trend:
             if show_trend:
                 _ma_all += [v for v in trend.get("filter", []) if v is not None]
+            if show_ribbon:
+                for arr in trend.get("ribbon", []):
+                    _ma_all += [v for v in arr if v is not None]
             if show_alma:
                 _ma_all += [v for v in trend.get("alma_med", []) if v is not None]
                 _ma_all += [v for v in trend.get("alma_long", []) if v is not None]
@@ -2492,6 +2514,31 @@ def _draw_chart(img, d, state, x, y, w, h):
         n = len(bars)
         bw = w / n
         cw = max(1.2, bw * 0.62)
+
+        # ③ 趋势丝带（可选）：多条 ALMA 叠成带，上涨段紫蓝 / 下跌段红
+        if show_ribbon and trend:
+            rib_up = ((142, 134, 255, 150) if not LIGHT else (100, 92, 226, 145))
+            rib_dn = ((250, 100, 100, 145) if not LIGHT else (218, 70, 70, 140))
+            rw = max(1, int(1.0 * SS))
+            for arr in trend.get("ribbon", []):
+                prev_pt = None
+                prev_v = None
+                c = rib_up
+                for i in range(n):
+                    v = arr[i] if i < len(arr) else None
+                    if v is None:
+                        prev_pt, prev_v = None, None
+                        continue
+                    pt = (x + i * bw + bw / 2, y + h - (v - lo) / rng * h)
+                    if prev_pt is not None:
+                        if v > prev_v:
+                            c = rib_up
+                        elif v < prev_v:
+                            c = rib_dn
+                        d.line((prev_pt[0] * SS, prev_pt[1] * SS, pt[0] * SS, pt[1] * SS),
+                               fill=c, width=rw)
+                    prev_pt, prev_v = pt, v
+
         for i, (_dt, o, cl, bh, bl) in enumerate(bars):
             cx = x + i * bw + bw / 2
             yh = y + h - (bh - lo) / rng * h
