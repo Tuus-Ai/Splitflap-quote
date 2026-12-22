@@ -733,7 +733,6 @@ def compute_ma(bars, n):
 
 
 # ---- 趋势信号（Trend SS / TSS 精简版）----
-GREY_TREND = (128, 128, 136)      # 中性趋势（trend == 0）的染色/发光色
 TREND_LEN = 8
 TREND_MULT = 1.5
 TREND_DAY_LEN = 12               # 日K 默认灵敏度调低（翻转更少）
@@ -1013,9 +1012,8 @@ class QuoteWidget:
         self.notice = ""               # 临时提示（如「已在自选」/「自选已满」）
         # 趋势叠加（Trend SS）：默认全关；只看日K/周K/月K
         self.show_trend = True         # filter 线 + BUY/SELL 标签（默认开启）
-        self.show_ribbon = False       # 趋势丝带（ALMA 包络渐变带：涨紫蓝 / 跌绿；开启时自动隐藏 MA）
-        self.trend_paint = False       # 蜡烛染色（默认关，避免「好像有点变色」）
-        self.show_alma = False         # ALMA 中/长均线（默认关，别和 MA5/20/60 抢）
+        self.show_ribbon = False       # 趋势丝带（开启时隐藏 MA，改用 ALMA 均线）
+        self.show_alma = True          # ALMA 均线（只在趋势丝带开启时生效，替代 MA5/20/60）
         self._trend_cache = None       # (kline 列表引用, 结果) 缓存
         self.shrunk = 0                 # 缩小态：0=正常，1=左 2=右 3=上 4=下
         # 布局命中区域（逻辑坐标，与渲染层 render() 严格对齐）
@@ -1084,8 +1082,7 @@ class QuoteWidget:
 
         self._v_trend = tk.BooleanVar(value=True)
         self._v_ribbon = tk.BooleanVar(value=False)
-        self._v_paint = tk.BooleanVar(value=False)
-        self._v_alma = tk.BooleanVar(value=False)
+        self._v_alma = tk.BooleanVar(value=True)
         self._v_skin = tk.IntVar(value=1 if XMAS else 0)
         self._v_snow = tk.BooleanVar(value=self.snow)
         self._tray = None          # pystray 图标实例
@@ -1334,9 +1331,7 @@ class QuoteWidget:
                            command=self._on_trend_menu)
         tr.add_checkbutton(label="趋势丝带", variable=self._v_ribbon,
                            command=self._on_trend_menu)
-        tr.add_checkbutton(label="信号蜡烛染色", variable=self._v_paint,
-                           command=self._on_trend_menu)
-        tr.add_checkbutton(label="显示 ALMA 均线", variable=self._v_alma,
+        tr.add_checkbutton(label="ALMA 均线（丝带开启时替代 MA）", variable=self._v_alma,
                            command=self._on_trend_menu)
         m.add_cascade(label="趋势叠加", menu=tr)
         sk = tk.Menu(m, tearoff=0, bg=PANEL, fg=TEXT,
@@ -1458,7 +1453,6 @@ class QuoteWidget:
         """菜单里三个开关变了 → 同步属性并立即重绘。"""
         self.show_trend = bool(self._v_trend.get())
         self.show_ribbon = bool(self._v_ribbon.get())
-        self.trend_paint = bool(self._v_paint.get())
         self.show_alma = bool(self._v_alma.get())
         self.draw()
 
@@ -2009,7 +2003,7 @@ class QuoteWidget:
             kind = "k"
         axis_ticks = compute_axis_ticks(self.period, minute, kline)
         trend = None
-        if kind == "k" and (self.show_trend or self.show_ribbon or self.trend_paint or self.show_alma):
+        if kind == "k" and (self.show_trend or self.show_ribbon or self.show_alma):
             trend = self._trend_data()
         ma5 = compute_ma(kline, 5) if kind == "k" else []
         ma20 = compute_ma(kline, 20) if kind == "k" else []
@@ -2037,7 +2031,7 @@ class QuoteWidget:
             "vwap": self.vwap if self.period == "min" else [],
             "trend": trend, "show_trend": self.show_trend,
             "show_ribbon": self.show_ribbon,
-            "trend_paint": self.trend_paint, "show_alma": self.show_alma,
+            "show_alma": self.show_alma,
             "crosshair": None, "footer": foot, "axis_ticks": axis_ticks,
             "ma5": ma5, "ma20": ma20, "ma60": ma60,
         }
@@ -2861,20 +2855,21 @@ def _draw_chart(img, d, state, x, y, w, h):
         trend = state.get("trend")
         show_trend = bool(state.get("show_trend"))
         show_ribbon = bool(state.get("show_ribbon"))
-        trend_paint = bool(state.get("trend_paint"))
         show_alma = bool(state.get("show_alma"))
-        # 量程包含 MA 值（MA250 可能超出蜡烛高低）+ 趋势线/ALMA
-        _ma_all = [] if show_ribbon else [v for nm in ("ma5", "ma20", "ma60")
-                                          for _d, v in state.get(nm, []) if v is not None]
-        if trend:
-            if show_trend:
-                _ma_all += [v for v in trend.get("filter", []) if v is not None]
-            if show_ribbon:
-                for arr in trend.get("ribbon", []):
-                    _ma_all += [v for v in arr if v is not None]
+        ribbon_on = show_ribbon and bool(trend)
+        # 量程：丝带开 → ALMA 替代 MA；丝带关 → MA5/20/60
+        if ribbon_on:
+            _ma_all = []
+            for arr in trend.get("ribbon", []):
+                _ma_all += [v for v in arr if v is not None]
             if show_alma:
                 _ma_all += [v for v in trend.get("alma_med", []) if v is not None]
                 _ma_all += [v for v in trend.get("alma_long", []) if v is not None]
+        else:
+            _ma_all = [v for nm in ("ma5", "ma20", "ma60")
+                       for _d, v in state.get(nm, []) if v is not None]
+        if trend and show_trend:
+            _ma_all += [v for v in trend.get("filter", []) if v is not None]
         hi = max([b[3] for b in bars] + _ma_all) if _ma_all else max(b[3] for b in bars)
         lo = min([b[4] for b in bars] + _ma_all) if _ma_all else min(b[4] for b in bars)
         if hi == lo:
@@ -2952,19 +2947,9 @@ def _draw_chart(img, d, state, x, y, w, h):
             yc = y + h - (cl - lo) / rng * h
             col = C_UP if cl >= o else C_DOWN
             top, bot = min(yo, yc), max(yo, yc)
-            # 可选：按趋势轻染实体（影线不变）+ 一点发光（外扩 1px 低透明度趋势色）
-            body_col = col
-            if trend_paint and trend:
-                t = trend["trend"][i]
-                # 1 牛（红）/ -1 熊（绿）/ 0 中性（灰）—— 中性 = filter 还没走出方向
-                tc = C_UP if t == 1 else (C_DOWN if t == -1 else GREY_TREND)
-                body_col = mix(tc, CARD_BG, 0.55)[:3]
-                d.rectangle(((cx - cw / 2 - 1) * SS, (top - 1) * SS,
-                             (cx + cw / 2 + 1) * SS, (max(bot, top + 1) + 1) * SS),
-                            fill=tc + (52,))
             d.line((cx * SS, yh * SS, cx * SS, yl * SS), fill=col + (255,), width=1)
             d.rectangle(((cx - cw / 2) * SS, top * SS, (cx + cw / 2) * SS,
-                         max(bot, top + 1) * SS), fill=body_col + (255,))
+                         max(bot, top + 1) * SS), fill=col + (255,))
 
         # ① filter 趋势线：低饱和青/灰虚线（跟 MA5/20/60 的实线区分开）
         if show_trend and trend:
@@ -2983,50 +2968,53 @@ def _draw_chart(img, d, state, x, y, w, h):
                                      width=max(1, int(1.0 * SS)), dash=4, gap=3)
                     prev_pt = pt
 
-        # ② ALMA 中/长均线（可选，低透明度 + 虚线，不跟 MA5/20/60 抢）
-        if show_alma and trend:
-            if LIGHT:
-                alg_cols = (("alma_med", (150, 165, 172)), ("alma_long", (135, 145, 165)))
-            else:
-                alg_cols = (("alma_med", (104, 118, 124)), ("alma_long", (112, 104, 134)))
-            for nm, acol in alg_cols:
-                mpts = []
-                for i, v in enumerate(trend.get(nm) or []):
-                    if v is not None and i < n:
-                        mpts.append((x + i * bw + bw / 2, y + h - (v - lo) / rng * h))
-                if len(mpts) >= 2:
-                    ca = acol + (170,)
-                    for j in range(1, len(mpts)):
-                        _dashed_line(d, mpts[j - 1][0], mpts[j - 1][1],
-                                     mpts[j][0], mpts[j][1], ca,
-                                     width=max(1, int(1.0 * SS)), dash=6, gap=4)
+        # ② 均线区：丝带开 → ALMA 替代 MA（ALMA32；周K/月K 数据够时叠 ALMA128）；
+        #           丝带关 → MA5 / MA20 / MA60；图例同步切换。
+        _ly = y + 3
+        _f_ma = font(F_MONO, 7)
 
-        # MA 均线（5/25/250）：趋势丝带开启时自动隐藏 MA 线和图例，避免叠在一起
-        if not show_ribbon:
+        def _draw_legend(entries):
+            _lx = x + 2
+            for lab, mcol in entries:
+                _w = text_size(d, lab, _f_ma)[0] / SS
+                d.line((_lx * SS, (_ly + 4) * SS, (_lx + 10) * SS, (_ly + 4) * SS),
+                       fill=mcol + (255,), width=max(1, int(1.2 * SS)))
+                put(d, (_lx + 13, _ly + 4), lab, _f_ma, mcol)
+                _lx += 13 + _w + 12
+
+        def _draw_line(vals, mcol, alpha=235):
+            pts = []
+            for i, v in enumerate(vals):
+                if v is not None and i < n:
+                    pts.append((x + i * bw + bw / 2, y + h - (v - lo) / rng * h))
+            if len(pts) < 2:
+                return False
+            d.line([(px * SS, py * SS) for px, py in pts],
+                   fill=mcol + (alpha,), width=max(1, int(1.2 * SS)))
+            return True
+
+        if ribbon_on:
+            if show_alma:
+                med_col = (150, 116, 58) if LIGHT else (226, 200, 140)
+                long_col = (92, 112, 130) if LIGHT else (178, 192, 212)
+                entries = []
+                if _draw_line(trend.get("alma_med") or [], med_col):
+                    entries.append(("ALMA32", med_col))
+                # ALMA Long 只在周K/月K 且数据够时显示，避免半截线
+                if state.get("period") in ("week", "month"):
+                    if _draw_line(trend.get("alma_long") or [], long_col):
+                        entries.append(("ALMA128", long_col))
+                if entries:
+                    _draw_legend(entries)
+        else:
             _ma_cols = {
                 "ma5": (76, 141, 255),       # 蓝
                 "ma20": (255, 159, 69),      # 橘黄
                 "ma60": (168, 110, 255),     # 紫
             }
             for nm, mcol in _ma_cols.items():
-                mpts = []
-                for i, (_d, v) in enumerate(state.get(nm, [])):
-                    if v is not None:
-                        mpts.append((x + i * bw + bw / 2, y + h - (v - lo) / rng * h))
-                if len(mpts) >= 2:
-                    d.line([(px * SS, py * SS) for px, py in mpts],
-                           fill=mcol + (255,), width=max(1, int(1.2 * SS)))
-            # MA 图例（图表左上角）
-            _lx = x + 2
-            _ly = y + 3
-            _f_ma = font(F_MONO, 7)
-            for nm, mcol in _ma_cols.items():
-                lab = nm.upper()
-                _w = text_size(d, lab, _f_ma)[0] / SS
-                d.line((_lx * SS, (_ly + 4) * SS, (_lx + 10) * SS, (_ly + 4) * SS),
-                       fill=mcol + (255,), width=max(1, int(1.2 * SS)))
-                put(d, (_lx + 13, _ly + 4), lab, _f_ma, mcol)
-                _lx += 13 + _w + 12
+                _draw_line([v for _d, v in state.get(nm, [])], mcol, 255)
+            _draw_legend([(nm.upper(), mcol) for nm, mcol in _ma_cols.items()])
         # ③ BUY / SELL 标签：小圆角矩形 + 等宽字体；BUY 在 K 线下方，SELL 在上方
         if show_trend and trend:
             _f_sig = font(F_MONO, 7)
