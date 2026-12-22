@@ -2159,6 +2159,67 @@ def _xmas_snowflake(d, cx, cy, r, color, alpha=210):
                    fill=col, width=max(1, int(0.65 * SS)))
 
 
+def _xmas_santa_layer(size, scale):
+    """左上角「裸眼 3D」小圣诞老人爬烟囱（单色卡通块，画在圆角遮罩之后）。
+    参考：红衣白胡子胖圣诞老人 + 红烟囱；坐标按 16×26 逻辑像素设计。"""
+    Wp, Hp = size
+    lay = Image.new("RGBA", (Wp, Hp), (0, 0, 0, 0))
+    d = ImageDraw.Draw(lay)
+
+    def rc(x0, y0, x1, y1, **kw):
+        kw2 = {}
+        for k, v in kw.items():
+            kw2[k] = tuple(int(c * scale) for c in v) if k in ("fill", "outline") else v * scale
+        return (x0 * scale, y0 * scale, x1 * scale, y1 * scale)
+
+    def E(box, fill, outline=None, width=1):
+        d.ellipse(rc(*box), fill=fill, outline=outline, width=max(1, int(width * scale)))
+
+    def R(box, r, fill, outline=None, width=1):
+        d.rounded_rectangle(rc(*box), radius=r * scale, fill=fill, outline=outline,
+                            width=max(1, int(width * scale)))
+
+    def P(pts, fill, outline=None):
+        d.polygon([(x * scale, y * scale) for x, y in pts], fill=fill, outline=outline)
+
+    RED = (198, 48, 44, 255)
+    RED_D = (154, 38, 34, 255)
+    BRICK = (150, 56, 46, 255)
+    WHITE = (252, 248, 240, 255)
+    FACE = (248, 216, 192, 255)
+    NOSE = (220, 56, 48, 255)
+    DARK = (28, 28, 32, 255)
+    SH = (0, 0, 0, 70)
+
+    # 烟囱（在圣诞老人身后）
+    R((2.2, 14.0, 10.2, 26.0), 1.2, SH)                    # 阴影
+    E((1.0, 21.0, 15.0, 27.0), SH)
+    R((2.0, 13.6, 10.0, 25.5), 1.0, BRICK, outline=RED_D, width=0.8)
+    R((1.2, 12.0, 10.8, 15.0), 1.0, RED_D)                 # 烟囱沿
+    R((1.2, 11.2, 10.8, 13.0), 0.8, WHITE)                 # 顶上的雪
+
+    # 圣诞老人（从烟囱里探出）
+    E((1.6, 6.4, 12.0, 13.4), RED, outline=RED_D, width=0.5)   # 红衣肩
+    E((2.4, 4.4, 11.6, 12.2), WHITE, outline=(228, 222, 212, 255), width=0.45)  # 白胡子
+    E((4.2, 2.6, 9.8, 8.2), FACE)                          # 脸
+    E((3.5, 6.3, 4.9, 7.6), (242, 156, 144, 255))          # 腮红
+    E((9.1, 6.3, 10.5, 7.6), (242, 156, 144, 255))
+    E((5.15, 4.8, 5.85, 5.5), DARK)                        # 眼
+    E((8.15, 4.8, 8.85, 5.5), DARK)
+    E((6.45, 5.4, 8.3, 6.9), NOSE)                         # 红鼻子
+    E((5.9, 7.2, 8.6, 8.5), (120, 66, 54, 255))            # 嘴/胡须线
+    # 红帽子 + 白帽沿 + 白绒球
+    P([(4.2, 3.4), (9.8, 3.4), (10.6, 1.5), (8.7, 0.9), (7.4, -0.1), (6.6, 1.4), (5.2, 1.3)], RED, outline=RED_D)
+    R((4.0, 3.0, 10.0, 4.6), 0.7, WHITE)
+    E((6.4, -0.6, 8.4, 1.4), WHITE)
+    # 扒着烟囱沿的白手套
+    E((10.6, 11.6, 13.6, 14.2), WHITE, outline=(228, 222, 212, 255), width=0.4)
+    # 一只黑靴子蹬在烟囱侧面
+    E((10.2, 21.0, 15.4, 24.6), DARK, outline=(10, 10, 12, 255), width=0.6)
+    E((10.4, 20.2, 13.0, 23.0), RED_D)
+    return lay
+
+
 def _xmas_tree(d, cx, cy, r, color, alpha=235):
     """极简圣诞树线稿（单色，不依赖字体字形，避免豆腐块）。r≈半宽。"""
     w = max(1, int(0.85 * SS))
@@ -2358,8 +2419,7 @@ def _render(state: dict, scale: float) -> Image.Image:
         _xmas_snowflake(d, pad + 11 + nw + text_size(d, state["code"], f_code)[0] / SS + 10,
                         ny, 3.1, _acc, 215)
         # 四角静态雪线稿 + 边缘极淡小点
-        for _sx, _sy, _sr in ((12, 30, 2.6), (W - 12, 30, 2.6),
-                              (10, H - 30, 2.4), (W - 10, H - 30, 2.4)):
+        for _sx, _sy, _sr in ((W - 12, 30, 2.6), (W - 10, H - 30, 2.4)):
             _xmas_snowflake(d, _sx, _sy, _sr, _acc, 190)
         for _sx, _sy, _sr in ((28, 20, 0.9), (W - 28, 20, 0.9),
                               (8, 170, 0.95), (W - 8, 170, 0.85),
@@ -2514,6 +2574,8 @@ def _render(state: dict, scale: float) -> Image.Image:
     ImageDraw.Draw(out).rounded_rectangle(
         (0, 0, fw - 1, fh - 1), radius=22, outline=CARD_STROKE, width=1)
     img = Image.alpha_composite(img, out)
+    if XMAS:                              # 左上角「裸眼 3D」：圣诞老人爬烟囱
+        img = Image.alpha_composite(img, _xmas_santa_layer((fw, fh), fw / W))
     return img
 
 
@@ -2620,7 +2682,10 @@ def render_shrunk(scale: float, state: dict | None = None) -> Image.Image:
     # render() 输出的是物理像素尺寸（372*scale × 500*scale）→ 按物理坐标裁
     full = render(st, scale)
     img = full.crop((0, int(top * scale), W * scale, int(bot * scale)))
-    return _shrink_finish_px(img, scale)
+    out = _shrink_finish_px(img, scale)
+    if XMAS:                              # 胶囊左上角同样的小圣诞老人
+        out = Image.alpha_composite(out, _xmas_santa_layer(out.size, scale))
+    return out
 
 
 def _shrink_finish_px(img: Image.Image, scale: float) -> Image.Image:
