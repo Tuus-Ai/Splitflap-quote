@@ -739,7 +739,7 @@ TREND_MULT = 1.5
 TREND_PARAMS = {
     "day": (12, 2.0),
     "week": (16, 2.5),
-    "month": (20, 3.0),
+    "month": (20, 1.5),         # 月K：平滑拉长但不压太死，避免一年都不触发
 }
 TREND_OFFSET = 0.925
 TREND_SIGMA = 6.0
