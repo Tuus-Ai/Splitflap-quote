@@ -2663,8 +2663,8 @@ def _draw_chart(img, d, state, x, y, w, h):
         if show_trend and trend:
             _f_sig = font(F_MONO, 6)
             if LIGHT:
-                c_buy = (14, 108, 62)       # 浅色：淡色底 + 深色字
-                c_sell = (158, 38, 33)
+                c_buy = (10, 96, 54)        # 浅色：淡色底 + 深色字（字更深一档，尺寸不变）
+                c_sell = (146, 30, 25)
             else:
                 c_buy = (60, 180, 116)      # 深色：深底 + 亮字（比之前再深一档）
                 c_sell = (220, 84, 76)
