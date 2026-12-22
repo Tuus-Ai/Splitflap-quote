@@ -2986,6 +2986,7 @@ def _draw_chart(img, d, state, x, y, w, h):
                        fill=mcol + (255,), width=max(1, int(1.2 * SS)))
                 put(d, (_lx + 13, _ly + 4), lab, _f_ma, mcol)
                 _lx += 13 + _w + 12
+            return (x, y, _lx + 2, y + 17) if entries else None   # 图例安全区（留 2px 边距）
 
         def _draw_line(vals, mcol, alpha=235):
             pts = []
@@ -2998,6 +2999,7 @@ def _draw_chart(img, d, state, x, y, w, h):
                    fill=mcol + (alpha,), width=max(1, int(1.2 * SS)))
             return True
 
+        legend_rect = None
         if ribbon_on:
             if show_alma:
                 med_col = (150, 116, 58) if LIGHT else (226, 200, 140)
@@ -3010,7 +3012,7 @@ def _draw_chart(img, d, state, x, y, w, h):
                     if _draw_line(trend.get("alma_long") or [], long_col):
                         entries.append(("ALMA128", long_col))
                 if entries:
-                    _draw_legend(entries)
+                    legend_rect = _draw_legend(entries)
         else:
             _ma_cols = {
                 "ma5": (76, 141, 255),       # 蓝
@@ -3019,7 +3021,7 @@ def _draw_chart(img, d, state, x, y, w, h):
             }
             for nm, mcol in _ma_cols.items():
                 _draw_line([v for _d, v in state.get(nm, [])], mcol, 255)
-            _draw_legend([(nm.upper(), mcol) for nm, mcol in _ma_cols.items()])
+            legend_rect = _draw_legend([(nm.upper(), mcol) for nm, mcol in _ma_cols.items()])
         # ③ BUY / SELL 标签：小圆角矩形 + 等宽字体；BUY 在 K 线下方，SELL 在上方
         if show_trend and trend:
             _f_sig = font(F_MONO, 7)
@@ -3030,7 +3032,7 @@ def _draw_chart(img, d, state, x, y, w, h):
                 c_buy = (60, 180, 116)      # 深色：深底 + 亮字（比之前再深一档）
                 c_sell = (220, 84, 76)
             _lab_h = 13
-            _used = []                  # 已画标签的矩形，重叠就跳过（300 根时不糊成一片）
+            _used = [legend_rect] if legend_rect else []   # 图例区先占位，标签不许压图例文字
             _sig_cx = []                # 已画标签的水平中心，靠太近的跳过
             _arange = trend.get("arange") or [None] * n
 
@@ -3054,6 +3056,14 @@ def _draw_chart(img, d, state, x, y, w, h):
                     ly = y_anchor + gap
                 lx = min(max(px - lw / 2, x), x + w - lw)
                 ly = min(max(ly, y + 1), y + h - _lab_h - 1)
+                # 避开左上角图例区：先尝试右移到图例右侧，放不下就下移到图例下方
+                if legend_rect:
+                    gx0, gy0, gx1, gy1 = legend_rect
+                    if not (lx + lw < gx0 or lx > gx1 or ly + _lab_h < gy0 or ly > gy1):
+                        if gx1 + 2 + lw <= x + w:
+                            lx = gx1 + 2
+                        else:
+                            ly = min(max(gy1 + 2, y + 1), y + h - _lab_h - 1)
                 for ax0, ay0, ax1, ay1 in _used:
                     if not (lx + lw < ax0 or lx > ax1 or ly + _lab_h < ay0 or ly > ay1):
                         return
