@@ -182,8 +182,8 @@ def apply_theme(light: bool):
         ENTRY_BG = "#27272B"
     if XMAS:                          # 圣诞限定：只覆盖配色 token，不改涨跌色
         if light:
-            CARD_BG = (250, 247, 238); CARD_RAISE = (243, 237, 225); CARD_RAISE2 = (235, 228, 214)
-            FLAPBG = (232, 224, 208)                 # 暖米白翻牌格
+            CARD_BG = (252, 249, 241); CARD_RAISE = (246, 240, 228); CARD_RAISE2 = (238, 230, 214)
+            FLAPBG = (235, 227, 212)                 # 暖米白翻牌格
             CARD_STROKE = (88, 122, 100, 88)         # 松绿细边
             CARD_SEP = (88, 122, 100, 48)
         else:
@@ -1401,10 +1401,17 @@ class QuoteWidget:
         if not (XMAS and self.snow and self.shrunk == 0):
             return
         rng = random.Random(20261225)
-        for _ in range(14):
-            self._snow_parts.append([rng.uniform(PAD, W - PAD), rng.uniform(0, H),
-                                     rng.uniform(0.8, 1.4), rng.uniform(0.35, 0.85),
-                                     rng.uniform(0, 6.28)])
+        for i in range(16):
+            tier = 1 if i < 4 else 0                  # 4 颗稍亮的小星点 + 12 颗极淡小点
+            # 只落在左右边缘带，不进价格 / 图表中心
+            if i % 2 == 0:
+                x = rng.uniform(20, 30)
+            else:
+                x = rng.uniform(W - 30, W - 20)
+            y = rng.uniform(26, H - 26)
+            r = rng.uniform(1.2, 1.7) if tier else rng.uniform(0.6, 0.95)
+            sp = rng.uniform(0.15, 0.4)               # 极慢
+            self._snow_parts.append([x, y, r, sp, rng.uniform(0, 6.28), tier])
         self._snow_draw()
         self._snow_after = self.root.after(140, self._snow_tick)
 
@@ -1412,8 +1419,11 @@ class QuoteWidget:
         self.canvas.delete("snow")
         if not (XMAS and self.snow and self.shrunk == 0):
             return
-        col = "#c5ccd4" if LIGHT else "#5d6874"
-        for x, y, r, sp, ph in self._snow_parts:
+        for x, y, r, sp, ph, tier in self._snow_parts:
+            if LIGHT:
+                col = "#aab5c2" if tier else "#d0d7de"
+            else:
+                col = "#8a97a8" if tier else "#4f5a66"
             px, py, pr = x * self.k, y * self.k, max(1.0, r * self.k)
             self.canvas.create_oval(px - pr, py - pr, px + pr, py + pr,
                                     fill=col, outline="", tags="snow")
@@ -1426,9 +1436,9 @@ class QuoteWidget:
         t = time.time()
         for p in self._snow_parts:
             p[1] += p[3]
-            p[0] += math.sin(t * 0.7 + p[4]) * 0.15
-            if p[1] > H + 4:
-                p[1] = -4
+            p[0] += math.sin(t * 0.5 + p[4]) * 0.08
+            if p[1] > H - 24:
+                p[1] = 26
         self._snow_draw()
         self._snow_after = self.root.after(140, self._snow_tick)
 
@@ -1980,8 +1990,6 @@ class QuoteWidget:
                  ("最高", fmt(info.get("high"))), ("最低", fmt(info.get("low")))]
         st, stc = market_state(self.symbol, dt.datetime.now())
         stc_rgb = {"LIVE": C_UP, "PRE": MUTED, "AH": MUTED, "BREAK": MUTED}.get(st, DIM)
-        if XMAS and st == "LIVE":
-            stc_rgb = xmas_accent()       # 圣诞皮肤：LIVE 小点变暖金 / 松绿，其他状态保持灰
 
         minute, prec = ([], None)
         kline = []
@@ -2130,15 +2138,19 @@ def put(d, xy, s, f, fill, anchor="lm"):
     d.text((xy[0] * SS, xy[1] * SS), s, font=f, fill=fill, anchor=anchor)
 
 
-def _snowflake(d, cx, cy, r, color, alpha=220):
-    """极简六角雪花（不依赖字体字形，避免豆腐块）。"""
-    w = max(1, int(0.9 * SS))
+def _xmas_tree(d, cx, cy, r, color, alpha=235):
+    """极简圣诞树线稿（单色，不依赖字体字形，避免豆腐块）。r≈半宽。"""
+    w = max(1, int(0.85 * SS))
     col = tuple(color) + (alpha,)
-    for k in range(3):
-        ang = k * math.pi / 3
-        dx, dy = math.cos(ang) * r, math.sin(ang) * r
-        d.line(((cx - dx) * SS, (cy - dy) * SS, (cx + dx) * SS, (cy + dy) * SS),
-               fill=col, width=w)
+    pts = [(cx, cy - 1.75 * r), (cx + 0.62 * r, cy - 0.85 * r), (cx + 0.30 * r, cy - 0.85 * r),
+           (cx + 0.90 * r, cy + 0.05 * r), (cx + 0.45 * r, cy + 0.05 * r),
+           (cx + 1.15 * r, cy + 0.95 * r), (cx - 1.15 * r, cy + 0.95 * r),
+           (cx - 0.45 * r, cy + 0.05 * r), (cx - 0.90 * r, cy + 0.05 * r),
+           (cx - 0.30 * r, cy - 0.85 * r), (cx - 0.62 * r, cy - 0.85 * r)]
+    d.line([(px * SS, py * SS) for px, py in pts + [pts[0]]], fill=col, width=w, joint="curve")
+    d.line((cx * SS, (cy + 0.95 * r) * SS, cx * SS, (cy + 1.45 * r) * SS), fill=col, width=w)
+    d.ellipse(((cx - 0.55) * SS, (cy - 2.15) * SS, (cx + 0.55) * SS, (cy - 1.05) * SS),
+              fill=col)
 
 
 def _magnifier(d, cx, cy, r, color):
@@ -2160,6 +2172,13 @@ def flap_char(img, d, x, y, ch, f, color, cw, chh, gap=2):
     """
     rrect(d, (x * SS, y * SS, (x + cw) * SS, (y + chh) * SS),
           r=max(3, int(chh * 0.10)), fill=FLAPBG + (255,))
+    if XMAS:                              # 圣诞皮肤：翻牌格上沿/下沿极细暖金线（数字颜色不动）
+        ec = (255, 214, 150, 105) if not LIGHT else (198, 158, 92, 135)
+        ew = max(1, int(0.8 * SS))
+        d.line(((x + 1) * SS, (y + 1.0) * SS, (x + cw - 1) * SS, (y + 1.0) * SS),
+               fill=ec, width=ew)
+        d.line(((x + 1) * SS, (y + chh - 1.0) * SS, (x + cw - 1) * SS, (y + chh - 1.0) * SS),
+               fill=ec, width=ew)
     tgt = (cw * SS, chh * SS)
     # 先在足够大的画布上画字，再等比缩到格子里
     big = Image.new("L", (int(tgt[0] * 2) + 8, int(tgt[1] * 2) + 8), 0)
@@ -2274,15 +2293,23 @@ def _render(state: dict, scale: float) -> Image.Image:
     text_mid = ny - text_h / 2 - tb[1] / SS
     put(d, (cap_x + pad_in, text_mid), st, f_st, stc, "la")
     dot_x = cap_x + pad_in + sw + gap + dot_r
+    if XMAS and st == "LIVE":                           # 圣诞皮肤：LIVE 保持红点 + 暖金光晕
+        gr = dot_r + 2.4
+        d.ellipse(((dot_x - gr) * SS, (ny - gr) * SS, (dot_x + gr) * SS, (ny + gr) * SS),
+                  fill=mix(xmas_accent(), CARD_BG, 0.38))
     d.ellipse(((dot_x - dot_r) * SS, (ny - dot_r) * SS, (dot_x + dot_r) * SS, (ny + dot_r) * SS),
               fill=stc)                                   # 点在右，整体横向居中
 
-    # 圣诞限定：极简装饰（顶部细线 + 右上小雪花）；不遮价格 / 涨跌 / 标签
+    # 圣诞限定：极简装饰（顶部细线 + 右上小圣诞树 + 角落雪点）；不遮价格 / 涨跌 / 标签
     if XMAS:
         _acc = xmas_accent()
-        d.line((pad * SS, 7 * SS, (right - 20) * SS, 7 * SS),
-               fill=_acc + (115,), width=max(1, int(0.9 * SS)))
-        _snowflake(d, W - 9, 58, 3.2, _acc, 225)
+        d.line((pad * SS, 7 * SS, (right - 24) * SS, 7 * SS),
+               fill=_acc + (125,), width=max(1, int(0.9 * SS)))
+        _xmas_tree(d, W - 10, 57, 3.6, _acc, 235)
+        for _sx, _sy, _sr in ((11, 30, 1.1), (W - 11, 30, 0.95),
+                              (12, H - 27, 0.95), (W - 12, H - 25, 0.85)):
+            d.ellipse(((_sx - _sr) * SS, (_sy - _sr) * SS, (_sx + _sr) * SS, (_sy + _sr) * SS),
+                      fill=mix(_acc, CARD_BG, 0.55))
 
     # ---------------- 大价格（翻页）+ 涨跌幅 ----------------
     py = ny + 17
@@ -2324,8 +2351,9 @@ def _render(state: dict, scale: float) -> Image.Image:
     for i, (label, key) in enumerate(segs):
         sx = pad + 3 + i * seg_w
         if key == state["period"]:
+            sel_fill = mix(xmas_accent(), CARD_BG, 0.30) if XMAS else CARD_RAISE2 + (255,)
             rrect(d, (sx * SS, (cy + 3) * SS, (sx + seg_w - 3) * SS, (cy + ch - 3) * SS),
-                  r=7, fill=CARD_RAISE2 + (255,))
+                  r=7, fill=sel_fill)
         put(d, (sx + (seg_w - 3) / 2, cy + ch / 2), label, f_seg,
             TEXT if key == state["period"] else C_TEXT2, "mm")
 
@@ -2361,8 +2389,9 @@ def _render(state: dict, scale: float) -> Image.Image:
     for sym, nm in vis:
         sel = sym == state["symbol"]
         if sel:
+            row_fill = mix(xmas_accent(), CARD_BG, 0.22) if XMAS else CARD_RAISE + (255,)
             rrect(d, ((pad - 4) * SS, (wy - 7) * SS, (right + 4) * SS, (wy + 11) * SS),
-                  r=7, fill=CARD_RAISE + (255,))
+                  r=7, fill=row_fill)
         nm_txt = nm[:9]
         put(d, (pad, wy + 2), nm_txt, f_wn, TEXT if sel else C_TEXT2)
         nm_w = text_size(d, nm_txt, f_wn)[0] / SS
@@ -2376,6 +2405,8 @@ def _render(state: dict, scale: float) -> Image.Image:
             pc = C_TEXT3
             pct_txt = "--"
         chg_txt = chg_text(px, prev) or "--"
+        if XMAS and LIGHT and pc in (C_UP, C_DOWN):
+            pc = tuple(int(v * 0.93) for v in pc)       # 米白底上红绿数字加深 7%
         put(d, (right, wy + 2), pct_txt, f_ws, pc, "rm")
         put(d, (right - 42, wy + 2), chg_txt, f_ws, pc, "rm")
         put(d, (right - 84, wy + 2), fmt_price(px), f_ws,
@@ -2443,12 +2474,11 @@ def _tray_icon():
         return av
     im = av.copy().convert("RGBA")
     d = ImageDraw.Draw(im)
-    cx, cy, r = im.width - 15, 15, 7
     col = xmas_accent() + (240,)
-    for k in range(3):
-        ang = k * math.pi / 3
-        dx, dy = math.cos(ang) * r, math.sin(ang) * r
-        d.line((cx - dx, cy - dy, cx + dx, cy + dy), fill=col, width=2)
+    cx = im.width - 15
+    d.polygon([(cx, 2), (cx - 6, 12), (cx + 6, 12)], fill=col)
+    d.polygon([(cx, 7), (cx - 7, 18), (cx + 7, 18)], fill=col)
+    d.rectangle((cx - 1, 18, cx + 1, 21), fill=col)
     return im
 
 
@@ -2829,8 +2859,8 @@ def _draw_chart(img, d, state, x, y, w, h):
         if show_trend and trend:
             _f_sig = font(F_MONO, 7)
             if LIGHT:
-                c_buy = (10, 96, 54)        # 浅色：淡色底 + 深色字（字更深一档，尺寸不变）
-                c_sell = (146, 30, 25)
+                c_buy = (8, 90, 50)         # 浅色：淡色底 + 深色字
+                c_sell = (138, 26, 22)
             else:
                 c_buy = (60, 180, 116)      # 深色：深底 + 亮字（比之前再深一档）
                 c_sell = (220, 84, 76)
