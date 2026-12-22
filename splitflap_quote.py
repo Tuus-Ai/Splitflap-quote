@@ -2416,21 +2416,15 @@ def _render(state: dict, scale: float) -> Image.Image:
         d.ellipse(((dot_x - dot_r) * SS, (ny - dot_r) * SS, (dot_x + dot_r) * SS, (ny + dot_r) * SS),
                   fill=stc)                                   # 点在右，整体横向居中
 
-    # 圣诞限定：极简装饰（顶部细线 + 右上小圣诞树 + 角落雪点）；不遮价格 / 涨跌 / 标签
+    # 圣诞限定：票根式装饰（左上短 L 角标 + 右上小圣诞树 + 角落雪点）；不遮价格 / 涨跌 / 标签
     if XMAS:
         _acc = xmas_accent()
         _pine = (78, 140, 108) if not LIGHT else (82, 124, 98)
-        ew0 = max(1, int(0.9 * SS))
-        # 顶部：左侧松枝 + 右侧暖金细带
-        d.line(((pad + 2) * SS, 7.5 * SS, (pad + 34) * SS, 7.5 * SS),
-               fill=_pine + (190,), width=ew0)
-        for _nx in (pad + 8, pad + 15, pad + 22, pad + 29):
-            d.line((_nx * SS, 7.5 * SS, (_nx - 3.2) * SS, 4.2 * SS),
-                   fill=_pine + (185,), width=max(1, int(0.7 * SS)))
-            d.line((_nx * SS, 7.5 * SS, (_nx + 3.2) * SS, 10.8 * SS),
-                   fill=_pine + (185,), width=max(1, int(0.7 * SS)))
-        d.line(((pad + 38) * SS, 7.5 * SS, (right - 24) * SS, 7.5 * SS),
-               fill=_acc + (150,), width=ew0)
+        # 左上角短 L 形角标（不再贯穿顶边 / 左边；胶囊顶部裁切也不会带上）
+        _lcol = mix(_acc, CARD_BG, 0.58)
+        _lw = max(1, int(1.0 * SS))
+        d.line(((pad - 4) * SS, 8 * SS, (pad + 20) * SS, 8 * SS), fill=_lcol, width=_lw)
+        d.line(((pad - 4) * SS, 8 * SS, (pad - 4) * SS, 8 * SS + 24 * SS), fill=_lcol, width=_lw)
         # 右上角小圣诞树 + 标题旁小雪花
         _tr = 3.6
         _xmas_tree(d, W - 10, ny + 0.35 * _tr, _tr, _acc, 235)   # 树的重心与状态文字中线对齐
@@ -2445,9 +2439,6 @@ def _render(state: dict, scale: float) -> Image.Image:
                               (26, H - 19, 0.85), (W - 26, H - 19, 0.85)):
             d.ellipse(((_sx - _sr) * SS, (_sy - _sr) * SS, (_sx + _sr) * SS, (_sy + _sr) * SS),
                       fill=mix(_acc, CARD_BG, 0.55))
-        # 左侧极细松绿竖线（胶囊顶部裁切也会带上）
-        d.line((7 * SS, 46 * SS, 7 * SS, (H - 28) * SS),
-               fill=mix(_pine, CARD_BG, 0.72), width=max(1, int(1.0 * SS)))
 
     # ---------------- 大价格（翻页）+ 涨跌幅 ----------------
     py = ny + 17
@@ -2508,7 +2499,15 @@ def _render(state: dict, scale: float) -> Image.Image:
 
     # ---------------- 自选 ----------------
     ly = cy0 + chh + 18          # 分割线离 max/min 远一点（原来 +12 太挤）
-    d.line((pad * SS, ly * SS, right * SS, ly * SS), fill=CARD_SEP, width=1)
+    if XMAS:                      # 票根撕线：淡虚线 + 几颗小圆孔
+        _dcol = mix(xmas_accent(), CARD_BG, 0.42)
+        _dashed_line(d, pad, ly, right, ly, _dcol, width=max(1, int(0.9 * SS)), dash=5, gap=4)
+        _hcol = mix(xmas_accent(), CARD_BG, 0.58)
+        for _hx in (pad + 16, pad + 62, right - 62, right - 16):
+            d.ellipse(((_hx - 1.2) * SS, (ly - 1.2) * SS, (_hx + 1.2) * SS, (ly + 1.2) * SS),
+                      fill=_hcol)
+    else:
+        d.line((pad * SS, ly * SS, right * SS, ly * SS), fill=CARD_SEP, width=1)
     watch = state["watch"]
     n_watch = len(watch)
     off = max(0, min(state.get("watch_off", 0), max(0, n_watch - WATCH_ROWS)))
@@ -2592,7 +2591,13 @@ def _render(state: dict, scale: float) -> Image.Image:
     ImageDraw.Draw(out).rounded_rectangle(
         (0, 0, fw - 1, fh - 1), radius=22, outline=CARD_STROKE, width=1)
     img = Image.alpha_composite(img, out)
-    if XMAS:                              # 左上角「裸眼 3D」：一顶歪戴的圣诞帽
+    if XMAS:                              # 票根缺口（仅展开态）+ 左上角裸眼 3D 圣诞帽
+        _nd = ImageDraw.Draw(img)
+        _rn = max(2, int(5 * scale))
+        _cny = int(H / 2 * scale)
+        _kc = KEY + (255,)
+        _nd.ellipse((-_rn, _cny - _rn, _rn, _cny + _rn), fill=_kc)
+        _nd.ellipse((fw - _rn, _cny - _rn, fw + _rn, _cny + _rn), fill=_kc)
         img = Image.alpha_composite(img, _xmas_hat_layer((fw, fh), fw / W))
     return img
 
