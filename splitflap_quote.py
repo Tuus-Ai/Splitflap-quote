@@ -2542,26 +2542,16 @@ def _draw_chart(img, d, state, x, y, w, h):
                     ti = np.interp(idx_f, xsi, ty) * SS
                     bi = np.interp(idx_f, xsi, by_) * SS
                     ci = np.interp(idx_f, xsi, cy_)
-                    # 用 3 根 K 的平滑斜率决定颜色：横盘（斜率很小）发灰且更透明，避免紫/绿交叠糊成一片
-                    kc = max(1, int(round(3 * bw * SS)))
-                    dci = np.zeros(pw_)
-                    if pw_ > kc:
-                        dci[kc:] = ci[kc:] - ci[:-kc]
-                    st = np.zeros(pw_, dtype=np.int8)
-                    st[dci < -1.6] = 1        # y 变小 = 上涨
-                    st[dci > 1.6] = -1        # y 变大 = 下跌
+                    rising = np.diff(ci, prepend=ci[0]) < 0      # y 变小 = 上涨
                     c_up = np.array((132, 124, 255) if not LIGHT else (104, 96, 228))
                     c_dn = np.array((64, 205, 130) if not LIGHT else (32, 150, 86))
-                    c_nt = np.array((150, 154, 164) if not LIGHT else (136, 142, 152))
-                    cols = np.where((st == 1)[:, None], c_up[None, :],
-                                    np.where((st == -1)[:, None], c_dn[None, :], c_nt[None, :]))
+                    cols = np.where(rising[:, None], c_up[None, :], c_dn[None, :])
                     yy = np.arange(ph_)[:, None]
                     span = np.maximum(1.0, bi - ti)
                     frac = np.clip((yy - ti[None, :]) / span[None, :], 0, 1)
                     inside = (yy >= ti[None, :]) & (yy <= bi[None, :]) & in_cols[None, :]
                     a_max = 0.90 if LIGHT else 0.78
-                    a_scale = np.where(st == 0, 0.40, 1.0)
-                    alpha = np.where(inside, (1 - frac) ** 1.1 * a_max * a_scale[None, :] * 255, 0)
+                    alpha = np.where(inside, (1 - frac) ** 1.1 * a_max * 255, 0)
                     arr_np = np.zeros((ph_, pw_, 4), dtype=np.uint8)
                     arr_np[:, :, :3] = cols[None, :, :]
                     arr_np[:, :, 3] = alpha.astype(np.uint8)
@@ -2570,24 +2560,19 @@ def _draw_chart(img, d, state, x, y, w, h):
                 # 上沿线（实线，按斜率变色）；下沿淡一点
                 r_hot = ((150, 140, 255, 230) if not LIGHT else (92, 82, 210, 230))
                 r_dn = ((84, 220, 148, 230) if not LIGHT else (24, 130, 74, 230))
-                r_nt = ((150, 154, 164, 150) if not LIGHT else (128, 134, 146, 150))
                 u_soft = ((120, 112, 220, 90) if not LIGHT else (108, 98, 194, 90))
                 d_soft = ((60, 180, 115, 95) if not LIGHT else (54, 148, 96, 95))
-                n_soft = ((150, 154, 164, 60) if not LIGHT else (136, 142, 152, 60))
                 w_hot, w_soft = max(1, int(1.2 * SS)), max(1, int(0.9 * SS))
                 for pts, hot in ((top_y, True), (bot_y, False)):
                     prev = None
-                    for pos, i in enumerate(idxs):
+                    for i in idxs:
                         pt = (x + i * bw + bw / 2, pts[i])
                         if prev is not None:
-                            ref = pts[idxs[max(0, pos - 3)]]
-                            dd = pt[1] - ref
-                            if abs(dd) < 1.6:
-                                c = r_nt if hot else n_soft
-                            elif dd < 0:
-                                c = r_hot if hot else u_soft
+                            up = pt[1] < prev[1]
+                            if hot:
+                                c = r_hot if up else r_dn
                             else:
-                                c = r_dn if hot else d_soft
+                                c = u_soft if up else d_soft
                             d.line((prev[0] * SS, prev[1] * SS, pt[0] * SS, pt[1] * SS),
                                    fill=c, width=w_hot if hot else w_soft)
                         prev = pt
