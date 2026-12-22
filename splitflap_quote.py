@@ -2160,22 +2160,25 @@ def _xmas_snowflake(d, cx, cy, r, color, alpha=210):
 
 
 def _xmas_hat_layer(size, scale, zoom=1.0):
-    """左上角「裸眼 3D」：一顶歪戴的圣诞帽（红帽身 + 白绒边 + 白绒球），越过圆角边框。"""
-    scale = scale * zoom
+    """左上角「裸眼 3D」：一顶歪戴的圣诞帽（红帽身 + 白绒边 + 白绒球），
+    旋转一点角度、缩小并往左上挪，像戴在图框左上角、不压搜索框。"""
     Wp, Hp = size
-    lay = Image.new("RGBA", (Wp, Hp), (0, 0, 0, 0))
-    d = ImageDraw.Draw(lay)
+    base = scale * zoom
+    sc = base * 0.80                                   # 比之前小一档
+    ts = max(8, int(38 * sc))
+    tmp = Image.new("RGBA", (ts, ts), (0, 0, 0, 0))
+    d = ImageDraw.Draw(tmp)
 
     def P(pts, fill, outline=None):
-        d.polygon([(x * scale, y * scale) for x, y in pts], fill=fill, outline=outline)
+        d.polygon([(x * sc, y * sc) for x, y in pts], fill=fill, outline=outline)
 
     def E(box, fill, outline=None, width=1):
-        d.ellipse(tuple(v * scale for v in box), fill=fill, outline=outline,
-                  width=max(1, int(width * scale)))
+        d.ellipse(tuple(v * sc for v in box), fill=fill, outline=outline,
+                  width=max(1, int(width * sc)))
 
     def L(pts, fill, width=1):
-        d.line([(x * scale, y * scale) for x, y in pts], fill=fill,
-               width=max(1, int(width * scale)), joint="curve")
+        d.line([(x * sc, y * sc) for x, y in pts], fill=fill,
+               width=max(1, int(width * sc)), joint="curve")
 
     RED = (204, 48, 44, 255)
     RED_D = (156, 34, 32, 255)
@@ -2188,31 +2191,36 @@ def _xmas_hat_layer(size, scale, zoom=1.0):
     P([(3.4, 13.6), (12.0, 3.8), (18.6, 2.6), (24.4, 10.2), (25.0, 18.8),
        (20.2, 24.0), (9.0, 24.6), (1.8, 20.4)], SH, outline=SH)
     E((18.6, 17.6, 27.0, 25.2), SH)
-
     # 红帽身（向右歪、帽尖垂下来）
     P([(3.0, 13.4), (7.8, 5.4), (13.4, 2.0), (18.2, 2.8), (22.2, 7.2),
        (25.8, 11.6), (27.2, 16.4), (24.6, 20.6), (20.4, 21.2), (18.8, 16.6),
        (15.2, 13.6), (10.6, 13.4)], RED, outline=RED_D)
-    # 帽身褶皱高光/暗线
     L([(12.6, 4.4), (15.6, 8.6), (17.0, 12.6)], RED_L, 1.0)
     L([(19.8, 6.6), (22.6, 12.2), (22.0, 17.8)], RED_D, 0.8)
-    # 白绒边（一排蓬松小圆弧 + 主体）
+    # 白绒边
     E((1.2, 12.0, 10.8, 19.6), WHITE, outline=W_SH, width=0.5)
     E((7.4, 12.4, 17.4, 19.8), WHITE, outline=W_SH, width=0.5)
     E((13.6, 12.6, 21.2, 19.0), WHITE, outline=W_SH, width=0.5)
     L([(3.2, 15.6), (6.2, 16.8), (9.8, 16.4), (13.2, 17.2), (16.2, 16.2)],
       W_SH, 0.6)
-    # 白绒球（帽尖）
+    # 白绒球
     E((19.4, 17.2, 27.0, 24.8), WHITE, outline=W_SH, width=0.6)
     E((21.2, 19.0, 24.6, 22.4), (255, 255, 255, 230))
+
+    # 逆时针转一点，像帽子搭在图框角上
+    pivot = (18 * sc, 18 * sc)
+    tmp = tmp.rotate(16, resample=Image.BICUBIC, center=pivot)
+    lay = Image.new("RGBA", size, (0, 0, 0, 0))
+    ox, oy = int(-1.2 * base), int(-1.2 * base)
+    lay.paste(tmp, (ox, oy), tmp)
     return lay
 
 
 def _xmas_reindeer(d, cx, cy, r, color, alpha=235):
-    """状态点位置的小鹿头 + 鹿角（极简单色线稿/剪影，放在 LIVE 徽章右侧）。"""
+    """状态点位置的小鹿头 + 鹿角（极简单色剪影 + 线稿，放在 LIVE 徽章右侧）。"""
     col = tuple(color) + (alpha,)
     w = max(1, int(0.95 * SS))
-    # 头（略扁的圆 + 耳朵）
+    # 头 + 耳朵
     d.ellipse(((cx - r * 0.82) * SS, (cy - r * 0.55) * SS,
                (cx + r * 0.82) * SS, (cy + r * 1.05) * SS), fill=col)
     d.polygon([((cx - r * 0.70) * SS, (cy - r * 0.35) * SS),
@@ -2221,7 +2229,7 @@ def _xmas_reindeer(d, cx, cy, r, color, alpha=235):
     d.polygon([((cx + r * 0.70) * SS, (cy - r * 0.35) * SS),
                ((cx + r * 1.30) * SS, (cy - r * 1.05) * SS),
                ((cx + r * 0.30) * SS, (cy - r * 0.72) * SS)], fill=col)
-    # 鹿角（左右各一条主干 + 分叉）
+    # 鹿角
     for sgn in (-1, 1):
         bx = cx + sgn * r * 0.45
         by = cy - r * 0.72
@@ -2233,7 +2241,6 @@ def _xmas_reindeer(d, cx, cy, r, color, alpha=235):
         d.line(((bx + tipx) / 2 * SS, (by + tipy) / 2 * SS,
                 (tipx - sgn * r * 0.55) * SS, ((by + tipy) / 2 - r * 0.35) * SS),
                fill=col, width=w)
-    # 一点白色眼睛（深色底上不糊）
     d.ellipse(((cx - r * 0.32) * SS, (cy - r * 0.05) * SS,
                (cx - r * 0.12) * SS, (cy + r * 0.15) * SS), fill=(255, 252, 244, 235))
 
@@ -2701,7 +2708,7 @@ def render_shrunk(scale: float, state: dict | None = None) -> Image.Image:
     img = full.crop((0, int(top * scale), W * scale, int(bot * scale)))
     out = _shrink_finish_px(img, scale)
     if XMAS:                              # 胶囊左上角同样的圣诞帽（缩小一点，不压名称）
-        out = Image.alpha_composite(out, _xmas_hat_layer(out.size, scale, zoom=0.62))
+        out = Image.alpha_composite(out, _xmas_hat_layer(out.size, scale, zoom=0.78))
     return out
 
 
