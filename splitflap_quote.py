@@ -1093,7 +1093,10 @@ class QuoteWidget:
         self._was_viewable = False  # 上一轮窗口是否可见（防止托盘恢复时误判）
         self._place()
         self.draw()                     # 先把第一帧画出来，显示时不会是空白
-        # 去标题栏生效后再显示，避免闪一帧白框
+        # 先把 Tk 顶层外壳建出来：仍处于 withdrawn + alpha=0，此时去边框/定位，
+        # 后续 deiconify 映射的第一帧就已是无边框 + 全透明，不会再闪白框。
+        self.root.update_idletasks()
+        self._apply_borderless()
         root.after(120, self._show)
         self.refresh()
         self._refresh_watch_quotes()
@@ -1131,13 +1134,8 @@ class QuoteWidget:
         sw, sh = self.root.winfo_screenwidth(), self.root.winfo_screenheight()
         pw, ph = int(W * self.k), int(H * self.k)
         self._pos = [(sw - pw) // 2, (sh - ph) // 2]      # 屏幕中央
-        try:
-            hwnd = ctypes.windll.user32.GetParent(self.root.winfo_id()) or self.root.winfo_id()
-            ctypes.windll.user32.SetWindowPos(
-                hwnd, 0, self._pos[0], self._pos[1], pw, ph,
-                SWP_NOZORDER | SWP_NOACTIVATE)
-        except Exception:
-            self.root.geometry(f"{pw}x{ph}+{self._pos[0]}+{self._pos[1]}")
+        # 建窗口外壳前先把位置写进 Tk geometry，避免首帧先出现在左上角 (0,0)
+        self.root.geometry(f"{pw}x{ph}+{self._pos[0]}+{self._pos[1]}")
 
     def _press(self, e):
         self._drag_off = (e.x_root - self._pos[0], e.y_root - self._pos[1])
