@@ -739,7 +739,7 @@ TREND_MULT = 1.5
 TREND_PARAMS = {
     "day": (12, 2.0),
     "week": (16, 2.5),
-    "month": (20, 1.5),         # 月K：平滑拉长但不压太死，避免一年都不触发
+    "month": (12, 1.8),         # 月K：12 根窗口，3–5 年月K前 11 根后即可出信号
 }
 TREND_OFFSET = 0.925
 TREND_SIGMA = 6.0
