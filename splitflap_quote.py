@@ -1439,14 +1439,14 @@ class QuoteWidget:
 
     def _trend_data(self):
         """趋势信号（TSS）— 只在 kline 数据变了才重算（缓存按列表对象判断）。"""
-        key = (self.kline, self.period)
-        if self._trend_cache is not None and self._trend_cache[0] == key:
-            return self._trend_cache[1]
+        c = self._trend_cache
+        if c is not None and c[0] is self.kline and c[1] == self.period:
+            return c[2]
         try:
             val = compute_trend(self.kline, period=self.period) if self.kline else None
         except Exception:
             val = None
-        self._trend_cache = (key, val)
+        self._trend_cache = (self.kline, self.period, val)
         return val
 
     def _on_trend_menu(self):
@@ -2003,7 +2003,7 @@ class QuoteWidget:
             kind = "k"
         axis_ticks = compute_axis_ticks(self.period, minute, kline)
         trend = None
-        if kind == "k" and (self.show_trend or self.show_ribbon or self.show_alma):
+        if kind == "k" and (self.show_trend or self.show_ribbon):
             trend = self._trend_data()
         ma5 = compute_ma(kline, 5) if kind == "k" else []
         ma20 = compute_ma(kline, 20) if kind == "k" else []
@@ -2869,7 +2869,10 @@ def _draw_chart(img, d, state, x, y, w, h):
                 _ma_all += [v for v in arr if v is not None]
             if show_alma:
                 _ma_all += [v for v in trend.get("alma_med", []) if v is not None]
-                _ma_all += [v for v in trend.get("alma_long", []) if v is not None]
+                if state.get("period") in ("week", "month"):
+                    _lng = [v for v in trend.get("alma_long", []) if v is not None]
+                    if len(_lng) >= 2:
+                        _ma_all += _lng
         else:
             _ma_all = [v for nm in ("ma5", "ma20", "ma60")
                        for _d, v in state.get(nm, []) if v is not None]
