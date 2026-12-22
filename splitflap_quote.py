@@ -3056,14 +3056,12 @@ def _draw_chart(img, d, state, x, y, w, h):
                     ly = y_anchor + gap
                 lx = min(max(px - lw / 2, x), x + w - lw)
                 ly = min(max(ly, y + 1), y + h - _lab_h - 1)
-                # 避开左上角图例区：先尝试右移到图例右侧，放不下就下移到图例下方
+                # 避开左上角图例区：不放图例同一行（否则像图例多了一项），直接下移到图例下方
                 if legend_rect:
                     gx0, gy0, gx1, gy1 = legend_rect
-                    if not (lx + lw < gx0 or lx > gx1 or ly + _lab_h < gy0 or ly > gy1):
-                        if gx1 + 2 + lw <= x + w:
-                            lx = gx1 + 2
-                        else:
-                            ly = min(max(gy1 + 2, y + 1), y + h - _lab_h - 1)
+                    if not (lx + lw < gx0 - 4 or lx > gx1 + 8
+                            or ly + _lab_h < gy0 or ly > gy1 + 3):
+                        ly = min(max(gy1 + 4, y + 1), y + h - _lab_h - 1)
                 for ax0, ay0, ax1, ay1 in _used:
                     if not (lx + lw < ax0 or lx > ax1 or ly + _lab_h < ay0 or ly > ay1):
                         return
