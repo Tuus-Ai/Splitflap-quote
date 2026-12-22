@@ -965,8 +965,8 @@ class QuoteWidget:
         self.notice = ""               # 临时提示（如「已在自选」/「自选已满」）
         # 趋势叠加（Trend SS）：默认全关；只看日K/周K/月K
         self.show_trend = True         # filter 线 + BUY/SELL 标签（默认开启）
-        self.show_ribbon = True        # 趋势丝带（多条 ALMA 叠成渐变带，默认开启）
-        self.show_vp = True            # 成交量分布（Volume Profile，右侧横向柱）
+        self.show_ribbon = False       # 趋势丝带（多条 ALMA 叠成渐变带，默认关，避免和 MA 抢）
+        self.show_vp = False           # 成交量分布（Volume Profile，默认关，避免盖住右侧 K 线）
         self.trend_paint = False       # 蜡烛染色（默认关，避免「好像有点变色」）
         self.show_alma = False         # ALMA 中/长均线（默认关，别和 MA5/20/60 抢）
         self._trend_cache = None       # (kline 列表引用, 结果) 缓存
@@ -1036,8 +1036,8 @@ class QuoteWidget:
         root.bind("<Down>", lambda _e: self._watch_key(1))
 
         self._v_trend = tk.BooleanVar(value=True)
-        self._v_ribbon = tk.BooleanVar(value=True)
-        self._v_vp = tk.BooleanVar(value=True)
+        self._v_ribbon = tk.BooleanVar(value=False)
+        self._v_vp = tk.BooleanVar(value=False)
         self._v_paint = tk.BooleanVar(value=False)
         self._v_alma = tk.BooleanVar(value=False)
         self._tray = None          # pystray 图标实例
