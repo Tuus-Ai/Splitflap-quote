@@ -964,7 +964,7 @@ class QuoteWidget:
         self.notice = ""               # 临时提示（如「已在自选」/「自选已满」）
         # 趋势叠加（Trend SS）：默认全关；只看日K/周K/月K
         self.show_trend = True         # filter 线 + BUY/SELL 标签（默认开启）
-        self.show_ribbon = True        # 趋势丝带（ALMA 包络渐变带：涨紫蓝 / 跌绿，默认开启）
+        self.show_ribbon = False       # 趋势丝带（ALMA 包络渐变带：涨紫蓝 / 跌绿；开启时自动隐藏 MA）
         self.trend_paint = False       # 蜡烛染色（默认关，避免「好像有点变色」）
         self.show_alma = False         # ALMA 中/长均线（默认关，别和 MA5/20/60 抢）
         self._trend_cache = None       # (kline 列表引用, 结果) 缓存
@@ -1034,7 +1034,7 @@ class QuoteWidget:
         root.bind("<Down>", lambda _e: self._watch_key(1))
 
         self._v_trend = tk.BooleanVar(value=True)
-        self._v_ribbon = tk.BooleanVar(value=True)
+        self._v_ribbon = tk.BooleanVar(value=False)
         self._v_paint = tk.BooleanVar(value=False)
         self._v_alma = tk.BooleanVar(value=False)
         self._tray = None          # pystray 图标实例
@@ -2493,8 +2493,8 @@ def _draw_chart(img, d, state, x, y, w, h):
         trend_paint = bool(state.get("trend_paint"))
         show_alma = bool(state.get("show_alma"))
         # 量程包含 MA 值（MA250 可能超出蜡烛高低）+ 趋势线/ALMA
-        _ma_all = [v for nm in ("ma5", "ma20", "ma60")
-                   for _d, v in state.get(nm, []) if v is not None]
+        _ma_all = [] if show_ribbon else [v for nm in ("ma5", "ma20", "ma60")
+                                          for _d, v in state.get(nm, []) if v is not None]
         if trend:
             if show_trend:
                 _ma_all += [v for v in trend.get("filter", []) if v is not None]
@@ -2547,18 +2547,20 @@ def _draw_chart(img, d, state, x, y, w, h):
                     span = np.maximum(1.0, bi - ti)
                     frac = np.clip((yy - ti[None, :]) / span[None, :], 0, 1)
                     inside = (yy >= ti[None, :]) & (yy <= bi[None, :]) & in_cols[None, :]
-                    alpha = np.where(inside, (1 - frac) ** 1.1 * 0.78 * 255, 0)
+                    a_max = 0.90 if LIGHT else 0.78
+                    alpha = np.where(inside, (1 - frac) ** 1.1 * a_max * 255, 0)
                     arr_np = np.zeros((ph_, pw_, 4), dtype=np.uint8)
                     arr_np[:, :, :3] = cols[None, :, :]
                     arr_np[:, :, 3] = alpha.astype(np.uint8)
                     img.alpha_composite(Image.fromarray(arr_np, "RGBA"),
                                         (int(x * SS), int(y * SS)))
                 # 上沿线（实线，按斜率变色）；下沿淡一点
-                r_hot = ((150, 140, 255, 230) if not LIGHT else (104, 96, 228, 225))
-                r_dn = ((84, 220, 148, 230) if not LIGHT else (36, 156, 90, 225))
-                u_soft = ((120, 112, 220, 90) if not LIGHT else (120, 108, 214, 85))
-                d_soft = ((60, 180, 115, 95) if not LIGHT else (60, 160, 100, 90))
-                w_hot, w_soft = max(1, int(1.2 * SS)), max(1, int(0.9 * SS))
+                r_hot = ((150, 140, 255, 230) if not LIGHT else (78, 68, 200, 255))
+                r_dn = ((84, 220, 148, 230) if not LIGHT else (18, 122, 66, 255))
+                u_soft = ((120, 112, 220, 90) if not LIGHT else (96, 86, 186, 125))
+                d_soft = ((60, 180, 115, 95) if not LIGHT else (44, 138, 88, 125))
+                w_hot = max(1, int((1.5 if LIGHT else 1.2) * SS))
+                w_soft = max(1, int((1.1 if LIGHT else 0.9) * SS))
                 for pts, hot in ((top_y, True), (bot_y, False)):
                     prev = None
                     for i in idxs:
@@ -2630,31 +2632,32 @@ def _draw_chart(img, d, state, x, y, w, h):
                                      mpts[j][0], mpts[j][1], ca,
                                      width=max(1, int(1.0 * SS)), dash=6, gap=4)
 
-        # MA 均线（5/25/250）
-        _ma_cols = {
-            "ma5": (76, 141, 255),       # 蓝
-            "ma20": (255, 159, 69),      # 橘黄
-            "ma60": (168, 110, 255),     # 紫
-        }
-        for nm, mcol in _ma_cols.items():
-            mpts = []
-            for i, (_d, v) in enumerate(state.get(nm, [])):
-                if v is not None:
-                    mpts.append((x + i * bw + bw / 2, y + h - (v - lo) / rng * h))
-            if len(mpts) >= 2:
-                d.line([(px * SS, py * SS) for px, py in mpts],
+        # MA 均线（5/25/250）：趋势丝带开启时自动隐藏 MA 线和图例，避免叠在一起
+        if not show_ribbon:
+            _ma_cols = {
+                "ma5": (76, 141, 255),       # 蓝
+                "ma20": (255, 159, 69),      # 橘黄
+                "ma60": (168, 110, 255),     # 紫
+            }
+            for nm, mcol in _ma_cols.items():
+                mpts = []
+                for i, (_d, v) in enumerate(state.get(nm, [])):
+                    if v is not None:
+                        mpts.append((x + i * bw + bw / 2, y + h - (v - lo) / rng * h))
+                if len(mpts) >= 2:
+                    d.line([(px * SS, py * SS) for px, py in mpts],
+                           fill=mcol + (255,), width=max(1, int(1.2 * SS)))
+            # MA 图例（图表左上角）
+            _lx = x + 2
+            _ly = y + 3
+            _f_ma = font(F_MONO, 7)
+            for nm, mcol in _ma_cols.items():
+                lab = nm.upper()
+                _w = text_size(d, lab, _f_ma)[0] / SS
+                d.line((_lx * SS, (_ly + 4) * SS, (_lx + 10) * SS, (_ly + 4) * SS),
                        fill=mcol + (255,), width=max(1, int(1.2 * SS)))
-        # MA 图例（图表左上角）
-        _lx = x + 2
-        _ly = y + 3
-        _f_ma = font(F_MONO, 7)
-        for nm, mcol in _ma_cols.items():
-            lab = nm.upper()
-            _w = text_size(d, lab, _f_ma)[0] / SS
-            d.line((_lx * SS, (_ly + 4) * SS, (_lx + 10) * SS, (_ly + 4) * SS),
-                   fill=mcol + (255,), width=max(1, int(1.2 * SS)))
-            put(d, (_lx + 13, _ly + 4), lab, _f_ma, mcol)
-            _lx += 13 + _w + 12
+                put(d, (_lx + 13, _ly + 4), lab, _f_ma, mcol)
+                _lx += 13 + _w + 12
         # ③ BUY / SELL 标签：小圆角矩形 + 等宽字体；BUY 在 K 线下方，SELL 在上方
         if show_trend and trend:
             _f_sig = font(F_MONO, 6)
