@@ -2160,63 +2160,142 @@ def _xmas_snowflake(d, cx, cy, r, color, alpha=210):
 
 
 def _xmas_santa_layer(size, scale):
-    """左上角「裸眼 3D」小圣诞老人爬烟囱（单色卡通块，画在圆角遮罩之后）。
-    参考：红衣白胡子胖圣诞老人 + 红烟囱；坐标按 16×26 逻辑像素设计。"""
+    """左上角「裸眼 3D」：圣诞老人坐在砖砌烟囱上（画在圆角遮罩之后，越过边框）。
+    参考：胖圣诞老人 + 红砖烟囱 + 雪顶；坐标按 18×44 逻辑像素设计。"""
     Wp, Hp = size
     lay = Image.new("RGBA", (Wp, Hp), (0, 0, 0, 0))
     d = ImageDraw.Draw(lay)
 
-    def rc(x0, y0, x1, y1, **kw):
-        kw2 = {}
-        for k, v in kw.items():
-            kw2[k] = tuple(int(c * scale) for c in v) if k in ("fill", "outline") else v * scale
-        return (x0 * scale, y0 * scale, x1 * scale, y1 * scale)
+    def R(box, r, fill, outline=None, width=1):
+        d.rounded_rectangle(tuple(v * scale for v in box), radius=r * scale, fill=fill,
+                            outline=outline, width=max(1, int(width * scale)))
 
     def E(box, fill, outline=None, width=1):
-        d.ellipse(rc(*box), fill=fill, outline=outline, width=max(1, int(width * scale)))
-
-    def R(box, r, fill, outline=None, width=1):
-        d.rounded_rectangle(rc(*box), radius=r * scale, fill=fill, outline=outline,
-                            width=max(1, int(width * scale)))
+        d.ellipse(tuple(v * scale for v in box), fill=fill, outline=outline,
+                  width=max(1, int(width * scale)))
 
     def P(pts, fill, outline=None):
         d.polygon([(x * scale, y * scale) for x, y in pts], fill=fill, outline=outline)
 
+    def L(pts, fill, width=1):
+        d.line([(x * scale, y * scale) for x, y in pts], fill=fill,
+               width=max(1, int(width * scale)), joint="curve")
+
     RED = (198, 48, 44, 255)
-    RED_D = (154, 38, 34, 255)
-    BRICK = (150, 56, 46, 255)
+    RED_D = (156, 38, 34, 255)
+    BRICK = (158, 64, 48, 255)
+    BRICK_D = (108, 44, 34, 255)
+    BRICK_CAP = (136, 56, 44, 255)
     WHITE = (252, 248, 240, 255)
     FACE = (248, 216, 192, 255)
-    NOSE = (220, 56, 48, 255)
+    NOSE = (226, 64, 48, 255)
     DARK = (28, 28, 32, 255)
     SH = (0, 0, 0, 70)
 
-    # 烟囱（在圣诞老人身后）
-    R((2.2, 14.0, 10.2, 26.0), 1.2, SH)                    # 阴影
-    E((1.0, 21.0, 15.0, 27.0), SH)
-    R((2.0, 13.6, 10.0, 25.5), 1.0, BRICK, outline=RED_D, width=0.8)
-    R((1.2, 12.0, 10.8, 15.0), 1.0, RED_D)                 # 烟囱沿
-    R((1.2, 11.2, 10.8, 13.0), 0.8, WHITE)                 # 顶上的雪
+    # 烟囱阴影
+    R((2.6, 19.0, 19.2, 46.0), 1.0, SH)
+    E((1.6, 2.4, 18.4, 17.4), SH)
+    # 砖砌烟囱（1..17 x 18..44）+ 砖缝
+    R((1.0, 18.0, 17.0, 44.0), 0.8, BRICK, outline=BRICK_D, width=0.7)
+    for yy in (23, 28, 33, 38, 42):
+        L([(1.4, yy), (16.6, yy)], BRICK_D, 0.7)
+    for (x1, y1, x2, y2) in ((9, 18, 9, 23), (5, 23, 5, 28), (13, 23, 13, 28),
+                             (9, 28, 9, 33), (5, 33, 5, 38), (13, 33, 13, 38),
+                             (9, 38, 9, 44)):
+        L([(x1, y1), (x2, y2)], BRICK_D, 0.6)
+    # 烟囱沿 + 顶上的雪
+    R((-0.2, 13.0, 18.2, 18.6), 1.0, BRICK_CAP, outline=BRICK_D, width=0.7)
+    L([(0.8, 13.8), (17.2, 13.8)], (196, 102, 78, 255), 0.8)
+    R((0.6, 11.2, 17.4, 14.6), 1.2, WHITE)
 
-    # 圣诞老人（从烟囱里探出）
-    E((1.6, 6.4, 12.0, 13.4), RED, outline=RED_D, width=0.5)   # 红衣肩
-    E((2.4, 4.4, 11.6, 12.2), WHITE, outline=(228, 222, 212, 255), width=0.45)  # 白胡子
-    E((4.2, 2.6, 9.8, 8.2), FACE)                          # 脸
-    E((3.5, 6.3, 4.9, 7.6), (242, 156, 144, 255))          # 腮红
-    E((9.1, 6.3, 10.5, 7.6), (242, 156, 144, 255))
-    E((5.15, 4.8, 5.85, 5.5), DARK)                        # 眼
-    E((8.15, 4.8, 8.85, 5.5), DARK)
-    E((6.45, 5.4, 8.3, 6.9), NOSE)                         # 红鼻子
-    E((5.9, 7.2, 8.6, 8.5), (120, 66, 54, 255))            # 嘴/胡须线
+    # 圣诞老人（坐在烟囱上）
+    E((2.2, 5.6, 15.0, 15.6), RED, outline=RED_D, width=0.6)        # 红衣服（胖肚子）
+    L([(2.8, 12.6), (14.4, 12.6)], DARK, 1.1)                        # 黑腰带
+    R((7.4, 11.6, 9.6, 13.8), 0.5, (236, 198, 96, 255))              # 金扣
+    E((2.6, 14.2, 7.4, 19.8), DARK, outline=(10, 10, 12, 255), width=0.5)   # 黑靴子（晃在烟囱前）
+    E((9.4, 14.2, 14.2, 19.8), DARK, outline=(10, 10, 12, 255), width=0.5)
+    E((1.0, 6.6, 3.8, 10.4), WHITE, outline=(230, 224, 214, 255), width=0.4)   # 白手套
+    E((13.6, 6.6, 16.4, 10.4), WHITE, outline=(230, 224, 214, 255), width=0.4)
+    E((2.6, 3.2, 14.2, 12.6), WHITE, outline=(228, 222, 212, 255), width=0.5) # 白胡子
+    E((4.4, 1.6, 11.0, 8.0), FACE)                                    # 脸
+    E((3.8, 5.0, 5.2, 6.4), (242, 156, 144, 255))                     # 腮红
+    E((10.2, 5.0, 11.6, 6.4), (242, 156, 144, 255))
+    E((5.4, 3.4, 6.2, 4.2), DARK)                                     # 眼
+    E((9.0, 3.4, 9.8, 4.2), DARK)
+    E((6.8, 4.0, 8.8, 5.8), NOSE)                                     # 红鼻子
+    L([(6.4, 6.4), (7.5, 7.1), (8.6, 6.6)], (130, 74, 60, 255), 0.5)  # 小嘴
     # 红帽子 + 白帽沿 + 白绒球
-    P([(4.2, 3.4), (9.8, 3.4), (10.6, 1.5), (8.7, 0.9), (7.4, -0.1), (6.6, 1.4), (5.2, 1.3)], RED, outline=RED_D)
-    R((4.0, 3.0, 10.0, 4.6), 0.7, WHITE)
-    E((6.4, -0.6, 8.4, 1.4), WHITE)
-    # 扒着烟囱沿的白手套
-    E((10.6, 11.6, 13.6, 14.2), WHITE, outline=(228, 222, 212, 255), width=0.4)
-    # 一只黑靴子蹬在烟囱侧面
-    E((10.2, 21.0, 15.4, 24.6), DARK, outline=(10, 10, 12, 255), width=0.6)
-    E((10.4, 20.2, 13.0, 23.0), RED_D)
+    P([(4.2, 2.8), (11.4, 2.8), (12.6, 0.8), (10.4, 0.4), (7.8, -0.4),
+       (6.9, 1.0), (5.2, 1.0)], RED, outline=RED_D)
+    R((4.0, 2.2, 11.8, 4.0), 0.8, WHITE)
+    E((6.6, -1.0, 9.0, 1.4), WHITE)
+    # 烟囱顶雪上的一点雪点
+    E((11.6, 9.0, 12.8, 10.2), WHITE)
+    out = Image.new("RGBA", lay.size, (0, 0, 0, 0))
+    out.paste(lay, (0, int(3.2 * scale)), lay)      # 整体下移一点，帽子不贴顶被裁
+    return out
+
+
+def _xmas_right_sticker_layer(size, scale):
+    """展开状态右侧边的「Merry Christmas / Ho! Ho!」贴纸（图 2 风），
+    贴纸右半截超出卡片边框被裁掉，形成贴纸伸出屏幕的效果。"""
+    Wp, Hp = size
+    lay = Image.new("RGBA", (Wp, Hp), (0, 0, 0, 0))
+    # 先在 2× 分辨率的临时画布上画贴纸（文字 + 圣诞老人头像 + 手套），再旋转、缩放
+    ss = max(2, int(scale * 2))
+    tw, th = 50, 88
+    tmp = Image.new("RGBA", (tw * ss, th * ss), (0, 0, 0, 0))
+    td = ImageDraw.Draw(tmp)
+    font_path = "C:/Windows/Fonts/inkfree.ttf"
+    try:
+        f1 = ImageFont.truetype(font_path, int(12.5 * ss))
+        f2 = ImageFont.truetype(font_path, int(11.0 * ss))
+        f3 = ImageFont.truetype(font_path, int(14.0 * ss))
+    except Exception:
+        f1 = f2 = f3 = ImageFont.load_default()
+
+    def T(xy, txt, f, fill):
+        td.text((xy[0] * ss + 1.2 * ss, xy[1] * ss + 1.5 * ss), txt, font=f,
+                fill=(52, 38, 22, 200))
+        td.text((xy[0] * ss, xy[1] * ss), txt, font=f, fill=fill)
+
+    WHITE = (255, 252, 244, 245)
+    T((2, 0), "Merry", f1, WHITE)
+    T((4, 12), "Christmas", f2, WHITE)
+    T((8, 27), "Ho! Ho!", f3, WHITE)
+
+    # 圣诞老人头像（贴纸风，参考图 2：红帽、白胡子、橙鼻、紫腮红）
+    cx, cy = 16, 58
+    td.ellipse(((cx - 15) * ss, (cy - 14) * ss, (cx + 15) * ss, (cy + 17) * ss),
+               fill=(250, 246, 238, 245))                       # 白胡子
+    td.ellipse(((cx - 10) * ss, (cy - 8) * ss, (cx + 10) * ss, (cy + 7) * ss),
+               fill=(252, 242, 228, 250))                       # 脸
+    td.ellipse(((cx - 13) * ss, (cy - 21) * ss, (cx + 13) * ss, (cy - 5) * ss),
+               fill=(226, 62, 48, 250))                         # 红帽
+    td.rounded_rectangle(((cx - 14) * ss, (cy - 9) * ss, (cx + 14) * ss, (cy - 3) * ss),
+                         radius=3 * ss, fill=(255, 252, 246, 250))   # 帽沿
+    td.ellipse(((cx - 15) * ss, (cy - 23) * ss, (cx - 7) * ss, (cy - 15) * ss),
+               fill=(255, 252, 246, 250))                       # 绒球
+    td.ellipse(((cx - 6.5) * ss, (cy - 2) * ss, (cx - 2.5) * ss, (cy + 2) * ss),
+               fill=(150, 130, 224, 235))                       # 紫腮红
+    td.ellipse(((cx + 2.5) * ss, (cy - 2) * ss, (cx + 6.5) * ss, (cy + 2) * ss),
+               fill=(150, 130, 224, 235))
+    td.ellipse(((cx - 2.2) * ss, (cy - 0.6) * ss, (cx + 2.2) * ss, (cy + 3.4) * ss),
+               fill=(238, 110, 48, 250))                        # 橙鼻子
+    td.ellipse(((cx - 5) * ss, (cy - 4.6) * ss, (cx - 3) * ss, (cy - 2.6) * ss),
+               fill=(38, 34, 34, 250))                          # 眼
+    td.ellipse(((cx + 3) * ss, (cy - 4.6) * ss, (cx + 5) * ss, (cy - 2.6) * ss),
+               fill=(38, 34, 34, 250))
+    td.arc(((cx - 3.5) * ss, (cy + 2.0) * ss, (cx + 3.5) * ss, (cy + 8.0) * ss),
+           20, 160, fill=(150, 72, 60, 230), width=max(1, int(1.0 * ss)))  # 嘴/胡子
+
+    # 旋转，像贴在玻璃上的斜贴纸
+    rot = tmp.rotate(14, resample=Image.BICUBIC, expand=True)
+    rot = rot.resize((max(1, int(rot.width / 2)), max(1, int(rot.height / 2))), Image.LANCZOS)
+    # 贴到右边框：右半截超出边框被裁掉
+    px = Wp - int(rot.width * 0.78)
+    py = int(248 * scale)
+    lay.paste(rot, (max(0, px), max(0, py)), rot)     # paste 自动裁掉超出右边界的部分
     return lay
 
 
@@ -2574,8 +2653,9 @@ def _render(state: dict, scale: float) -> Image.Image:
     ImageDraw.Draw(out).rounded_rectangle(
         (0, 0, fw - 1, fh - 1), radius=22, outline=CARD_STROKE, width=1)
     img = Image.alpha_composite(img, out)
-    if XMAS:                              # 左上角「裸眼 3D」：圣诞老人爬烟囱
+    if XMAS:                              # 左上角「裸眼 3D」：圣诞老人坐烟囱 + 右侧 Merry Christmas 贴纸
         img = Image.alpha_composite(img, _xmas_santa_layer((fw, fh), fw / W))
+        img = Image.alpha_composite(img, _xmas_right_sticker_layer((fw, fh), fw / W))
     return img
 
 
