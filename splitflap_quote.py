@@ -31,6 +31,7 @@ import datetime as dt
 import json
 import math
 import os
+import random
 import re
 import sys
 import threading
@@ -152,6 +153,12 @@ ACCENT = "#3fd0c9"
 # ---- 主题（亮/暗可切换）----
 ENTRY_BG = "#27272B"          # 输入框底色（跟 CARD_RAISE 一致）
 LIGHT = False
+XMAS = False                  # 圣诞限定皮肤（右键「皮肤」切换）
+
+
+def xmas_accent():
+    """圣诞限定的点缀色：深色暖金 / 浅色松绿。"""
+    return (64, 112, 86) if LIGHT else (240, 205, 130)
 
 
 def apply_theme(light: bool):
@@ -173,6 +180,17 @@ def apply_theme(light: bool):
         TEXT = "#e8edf3"; TEXT3 = "#6b7280"; MUTED = "#8b95a3"; DIM = "#5b6570"
         BG = "#11141a"; FIELD = "#222831"; PANEL = "#1a1f27"; LINE = "#2c3440"
         ENTRY_BG = "#27272B"
+    if XMAS:                          # 圣诞限定：只覆盖配色 token，不改涨跌色
+        if light:
+            CARD_BG = (250, 247, 238); CARD_RAISE = (243, 237, 225); CARD_RAISE2 = (235, 228, 214)
+            FLAPBG = (232, 224, 208)                 # 暖米白翻牌格
+            CARD_STROKE = (88, 122, 100, 88)         # 松绿细边
+            CARD_SEP = (88, 122, 100, 48)
+        else:
+            CARD_BG = (20, 27, 25); CARD_RAISE = (30, 39, 36); CARD_RAISE2 = (38, 49, 45)
+            FLAPBG = (27, 36, 33)                    # 深松绿灰翻牌格
+            CARD_STROKE = (255, 214, 150, 70)        # 暖金细边
+            CARD_SEP = (255, 214, 150, 34)
 
 
 CW, CH = 372, 500          # 卡片逻辑尺寸（渲染层 quote_card 定义）
@@ -209,6 +227,29 @@ def _legacy_cfg_files() -> list[Path]:
     base = os.environ.get("LOCALAPPDATA") or (Path.home() / ".local" / "state")
     out.append(Path(base) / "StockQuoteWidget" / "watchlist.json")
     return out
+
+
+def _settings_file() -> Path:
+    return _cfg_dir() / "settings.json"
+
+
+def load_settings() -> dict:
+    try:
+        data = json.loads(_settings_file().read_text(encoding="utf-8"))
+        return data if isinstance(data, dict) else {}
+    except Exception:
+        return {}
+
+
+def save_settings(data: dict) -> None:
+    try:
+        _cfg_dir().mkdir(parents=True, exist_ok=True)
+        target = _settings_file()
+        tmp = target.with_suffix(".json.tmp")
+        tmp.write_text(json.dumps(data, ensure_ascii=False, indent=1), encoding="utf-8")
+        os.replace(tmp, target)
+    except Exception:
+        pass
 
 
 DEFAULT_WATCH = [
@@ -939,8 +980,13 @@ def market_state(symbol: str, now: dt.datetime) -> tuple[str, str]:
 # ================================================================ 界面
 class QuoteWidget:
     def __init__(self, root: tk.Tk, symbol: str | None = None, debug: bool = False):
+        global XMAS
         self.debug = debug
         self.root = root
+        _st = load_settings()
+        XMAS = _st.get("skin") == "xmas"
+        self.snow = bool(_st.get("snow", False))
+        apply_theme(False)                # 应用（可能开启的）圣诞皮肤配色
         self.watch = load_watch()
         self.symbol = symbol or (self.watch[0][0] if self.watch else "sh000001")
         self.period = "min"
@@ -1040,7 +1086,11 @@ class QuoteWidget:
         self._v_ribbon = tk.BooleanVar(value=False)
         self._v_paint = tk.BooleanVar(value=False)
         self._v_alma = tk.BooleanVar(value=False)
+        self._v_skin = tk.IntVar(value=1 if XMAS else 0)
+        self._v_snow = tk.BooleanVar(value=self.snow)
         self._tray = None          # pystray 图标实例
+        self._snow_parts = []
+        self._snow_after = None
         self._menu_guard_until = 0.0  # 菜单打开/刚关闭时，不触发「点窗口外」
         self._prev_lbutton = False  # 上一轮左键状态（做按下沿检测）
         self._was_viewable = False  # 上一轮窗口是否可见（防止托盘恢复时误判）
@@ -1053,6 +1103,8 @@ class QuoteWidget:
         root.after(REFRESH_MS, self._tick)
         root.after(400, self._poll_show)
         root.after(600, self._poll_outside_click)
+        if XMAS and self.snow:
+            root.after(800, self._snow_start)
 
 
     def _show(self):
@@ -1170,6 +1222,7 @@ class QuoteWidget:
 
     def _shrink(self):
         """缩成顶边横牌胶囊，位置按卡片中心（吸附前的卡片中心）。"""
+        self._snow_clear()
         self.shrunk = 3
         self.edit_mode = False
         self.entry.place_forget()
@@ -1195,6 +1248,7 @@ class QuoteWidget:
         if not self.shrunk:
             return
         self.shrunk = 0
+        self._snow_start()
         sw, sh = self.root.winfo_screenwidth(), self.root.winfo_screenheight()
         pw, ph = int(W * self.k), int(H * self.k)
         cx, cy = getattr(self, "_shrink_center", (sw / 2, sh / 2))
@@ -1214,6 +1268,7 @@ class QuoteWidget:
     # ------------------------------------------------ 菜单
     def _minimize_to_tray(self):
         """最小化到系统托盘（只显示图标，悬浮显示名称+涨跌幅）。"""
+        self._snow_clear()
         self.root.withdraw()
         if self._tray is None:
             menu = pystray.Menu(
@@ -1222,7 +1277,7 @@ class QuoteWidget:
                                  default=True),
                 pystray.MenuItem("退出", lambda: self.root.after(0, self._quit)),
             )
-            self._tray = pystray.Icon("行情小窗", _get_avatar(), self._tray_tip_text(),
+            self._tray = pystray.Icon("行情小窗", _tray_icon(), self._tray_tip_text(),
                                       menu=menu)
             self._tray.run_detached()
         else:
@@ -1231,6 +1286,7 @@ class QuoteWidget:
     def _restore_from_tray(self):
         """从托盘恢复窗口。"""
         self.root.deiconify()
+        self._snow_start()
         self.root.lift()
         self.root.attributes("-topmost", True)
         self.root.focus_force()
@@ -1283,6 +1339,17 @@ class QuoteWidget:
         tr.add_checkbutton(label="显示 ALMA 均线", variable=self._v_alma,
                            command=self._on_trend_menu)
         m.add_cascade(label="趋势叠加", menu=tr)
+        sk = tk.Menu(m, tearoff=0, bg=PANEL, fg=TEXT,
+                     activebackground=LINE, activeforeground=TEXT,
+                     selectcolor=TEXT)
+        sk.add_radiobutton(label="默认", variable=self._v_skin, value=0,
+                           command=self._on_skin_menu)
+        sk.add_radiobutton(label="圣诞限定", variable=self._v_skin, value=1,
+                           command=self._on_skin_menu)
+        sk.add_separator()
+        sk.add_checkbutton(label="雪花飘落（很淡）", variable=self._v_snow,
+                           command=self._on_skin_menu)
+        m.add_cascade(label="皮肤", menu=sk)
         m.add_command(label="最小化到托盘", command=self._minimize_to_tray)
         m.add_separator()
         m.add_command(label="退出", command=self._quit)
@@ -1301,6 +1368,69 @@ class QuoteWidget:
         self.sugg.configure(bg=ENTRY_BG, fg=TEXT, selectforeground=TEXT)
         self.root.configure(bg=self._key)
         self.draw()
+        self._snow_start()
+
+    def _on_skin_menu(self):
+        """皮肤 / 雪花开关：只换配色 token 和装饰，不改涨跌色 / 布局。"""
+        global XMAS
+        XMAS = bool(self._v_skin.get())
+        if not XMAS:                      # 切回默认皮肤时，雪花一起关掉
+            self._v_snow.set(False)
+        self.snow = bool(self._v_snow.get()) and XMAS
+        save_settings({"skin": "xmas" if XMAS else "default", "snow": self.snow})
+        apply_theme(LIGHT)
+        self.draw()
+        self._snow_start()
+
+    # ------------------------------------------------ 雪花飘落（圣诞皮肤，默认关）
+    def _snow_clear(self):
+        try:
+            self.canvas.delete("snow")
+        except Exception:
+            pass
+        self._snow_parts = []
+        if self._snow_after is not None:
+            try:
+                self.root.after_cancel(self._snow_after)
+            except Exception:
+                pass
+            self._snow_after = None
+
+    def _snow_start(self):
+        self._snow_clear()
+        if not (XMAS and self.snow and self.shrunk == 0):
+            return
+        rng = random.Random(20261225)
+        for _ in range(14):
+            self._snow_parts.append([rng.uniform(PAD, W - PAD), rng.uniform(0, H),
+                                     rng.uniform(0.8, 1.4), rng.uniform(0.35, 0.85),
+                                     rng.uniform(0, 6.28)])
+        self._snow_draw()
+        self._snow_after = self.root.after(140, self._snow_tick)
+
+    def _snow_draw(self):
+        self.canvas.delete("snow")
+        if not (XMAS and self.snow and self.shrunk == 0):
+            return
+        col = "#c5ccd4" if LIGHT else "#5d6874"
+        for x, y, r, sp, ph in self._snow_parts:
+            px, py, pr = x * self.k, y * self.k, max(1.0, r * self.k)
+            self.canvas.create_oval(px - pr, py - pr, px + pr, py + pr,
+                                    fill=col, outline="", tags="snow")
+
+    def _snow_tick(self):
+        self._snow_after = None
+        if not (XMAS and self.snow and self.shrunk == 0):
+            self._snow_clear()
+            return
+        t = time.time()
+        for p in self._snow_parts:
+            p[1] += p[3]
+            p[0] += math.sin(t * 0.7 + p[4]) * 0.15
+            if p[1] > H + 4:
+                p[1] = -4
+        self._snow_draw()
+        self._snow_after = self.root.after(140, self._snow_tick)
 
     def _trend_data(self):
         """趋势信号（TSS）— 只在 kline 数据变了才重算（缓存按列表对象判断）。"""
@@ -1850,6 +1980,8 @@ class QuoteWidget:
                  ("最高", fmt(info.get("high"))), ("最低", fmt(info.get("low")))]
         st, stc = market_state(self.symbol, dt.datetime.now())
         stc_rgb = {"LIVE": C_UP, "PRE": MUTED, "AH": MUTED, "BREAK": MUTED}.get(st, DIM)
+        if XMAS and st == "LIVE":
+            stc_rgb = xmas_accent()       # 圣诞皮肤：LIVE 小点变暖金 / 松绿，其他状态保持灰
 
         minute, prec = ([], None)
         kline = []
@@ -1998,6 +2130,17 @@ def put(d, xy, s, f, fill, anchor="lm"):
     d.text((xy[0] * SS, xy[1] * SS), s, font=f, fill=fill, anchor=anchor)
 
 
+def _snowflake(d, cx, cy, r, color, alpha=220):
+    """极简六角雪花（不依赖字体字形，避免豆腐块）。"""
+    w = max(1, int(0.9 * SS))
+    col = tuple(color) + (alpha,)
+    for k in range(3):
+        ang = k * math.pi / 3
+        dx, dy = math.cos(ang) * r, math.sin(ang) * r
+        d.line(((cx - dx) * SS, (cy - dy) * SS, (cx + dx) * SS, (cy + dy) * SS),
+               fill=col, width=w)
+
+
 def _magnifier(d, cx, cy, r, color):
     """画一个放大镜（不用字体字形，避免豆腐块）。"""
     box = ((cx - r) * SS, (cy - r) * SS, (cx + r) * SS, (cy + r) * SS)
@@ -2133,6 +2276,13 @@ def _render(state: dict, scale: float) -> Image.Image:
     dot_x = cap_x + pad_in + sw + gap + dot_r
     d.ellipse(((dot_x - dot_r) * SS, (ny - dot_r) * SS, (dot_x + dot_r) * SS, (ny + dot_r) * SS),
               fill=stc)                                   # 点在右，整体横向居中
+
+    # 圣诞限定：极简装饰（顶部细线 + 右上小雪花）；不遮价格 / 涨跌 / 标签
+    if XMAS:
+        _acc = xmas_accent()
+        d.line((pad * SS, 7 * SS, (right - 20) * SS, 7 * SS),
+               fill=_acc + (115,), width=max(1, int(0.9 * SS)))
+        _snowflake(d, W - 9, 58, 3.2, _acc, 225)
 
     # ---------------- 大价格（翻页）+ 涨跌幅 ----------------
     py = ny + 17
@@ -2284,6 +2434,22 @@ def _get_avatar():
         except Exception:
             _avatar_img = Image.new("RGBA", (96, 96), (39, 39, 43, 255))
     return _avatar_img
+
+
+def _tray_icon():
+    """托盘图标：圣诞皮肤在右上角叠一个极小雪花，不改头像主体形状。"""
+    av = _get_avatar()
+    if not XMAS:
+        return av
+    im = av.copy().convert("RGBA")
+    d = ImageDraw.Draw(im)
+    cx, cy, r = im.width - 15, 15, 7
+    col = xmas_accent() + (240,)
+    for k in range(3):
+        ang = k * math.pi / 3
+        dx, dy = math.cos(ang) * r, math.sin(ang) * r
+        d.line((cx - dx, cy - dy, cx + dx, cy + dy), fill=col, width=2)
+    return im
 
 
 def draw_avatar(d, cx, cy, s):
