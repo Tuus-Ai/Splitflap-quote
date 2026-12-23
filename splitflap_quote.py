@@ -252,62 +252,11 @@ def save_settings(data: dict) -> None:
         pass
 
 
-def _holidays_file() -> Path:
-    return _cfg_dir() / "holidays.json"
-
-
 def _holidays_cache_file() -> Path:
     return _cfg_dir() / "holidays-cache.json"
 
 
-_holiday_cache = {"mtime": None, "data": None}
 _auto_holiday_cache = {"mtime": None, "data": None}
-
-
-def ensure_holidays_file() -> None:
-    """首次运行时生成手动休市表模板（可选覆盖；自动休市表见 holidays-cache.json）。"""
-    path = _holidays_file()
-    try:
-        if path.exists():
-            return
-        _cfg_dir().mkdir(parents=True, exist_ok=True)
-        path.write_text(json.dumps({"A": [], "HK": [], "US": []}, ensure_ascii=False, indent=1),
-                        encoding="utf-8")
-    except Exception:
-        pass
-
-
-def _load_manual_holidays() -> dict[str, set[dt.date]]:
-    """读取手动 holidays.json（用户额外补充/覆盖）；按 mtime 自动重载。"""
-    path = _holidays_file()
-    try:
-        mt = path.stat().st_mtime_ns
-    except Exception:
-        return {"A": set(), "HK": set(), "US": set()}
-    c = _holiday_cache
-    if c["mtime"] == mt and c["data"] is not None:
-        return c["data"]
-    data = {"A": set(), "HK": set(), "US": set()}
-    try:
-        raw = json.loads(path.read_text(encoding="utf-8"))
-        if isinstance(raw, dict):
-            for k in ("A", "HK", "US"):
-                vals = raw.get(k)
-                if k == "A" and not vals:
-                    vals = raw.get("CN")
-                if not isinstance(vals, list):
-                    continue
-                for item in vals:
-                    v = item.get("date") if isinstance(item, dict) else item
-                    try:
-                        data[k].add(dt.date.fromisoformat(str(v).strip()))
-                    except Exception:
-                        pass
-    except Exception:
-        pass
-    c["mtime"] = mt
-    c["data"] = data
-    return data
 
 
 def _read_auto_holidays() -> dict:
@@ -500,8 +449,8 @@ def refresh_holidays_cache(force: bool = False) -> bool:
 
 
 def load_holidays(now: dt.datetime | None = None) -> dict[str, set[dt.date]]:
-    """合并休市日：手动 holidays.json + 自动缓存（A/HK）+ 按规则计算的 NYSE（US）。"""
-    data = {k: set(v) for k, v in _load_manual_holidays().items()}
+    """合并休市日：自动缓存（A/HK）+ 按规则计算的 NYSE（US）。"""
+    data = {"A": set(), "HK": set(), "US": set()}
     auto = _read_auto_holidays()
     for mk in ("A", "HK"):
         for ds in auto.get(mk, {}).values():
@@ -1407,7 +1356,6 @@ class QuoteWidget:
         self.debug = debug
         self.root = root
         _st = load_settings()
-        ensure_holidays_file()
         XMAS = _st.get("skin") == "xmas"
         self.snow = bool(_st.get("snow", False))
         apply_theme(False)                # 应用（可能开启的）圣诞皮肤配色
@@ -1750,8 +1698,6 @@ class QuoteWidget:
         m.add_command(label="把当前股票移出自选", command=self._remove_current)
         m.add_command(label=f"编辑 watchlist.json（共 {len(self.watch)} 只）",
                       command=self._edit_watchfile)
-        m.add_command(label="编辑 holidays.json（休市表）",
-                      command=self._edit_holidaysfile)
         m.add_command(label="重新加载自选", command=self._reload_watch)
         m.add_separator()
         tr = tk.Menu(m, tearoff=0, bg=PANEL, fg=TEXT,
@@ -1930,14 +1876,6 @@ class QuoteWidget:
             os.startfile(str(_cfg_file()))
         except Exception as exc:
             print(f"[widget] 打开 watchlist.json 失败: {exc}", file=sys.stderr)
-
-    def _edit_holidaysfile(self):
-        """用系统默认程序打开 holidays.json（休市表）。"""
-        try:
-            ensure_holidays_file()
-            os.startfile(str(_holidays_file()))
-        except Exception as exc:
-            print(f"[widget] 打开 holidays.json 失败: {exc}", file=sys.stderr)
 
     def _reload_watch(self):
         """从磁盘重新读取自选（外部改完文件后不用重启）。"""
