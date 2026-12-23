@@ -256,11 +256,16 @@ def _holidays_file() -> Path:
     return _cfg_dir() / "holidays.json"
 
 
+def _holidays_cache_file() -> Path:
+    return _cfg_dir() / "holidays-cache.json"
+
+
 _holiday_cache = {"mtime": None, "data": None}
+_auto_holiday_cache = {"mtime": None, "data": None}
 
 
 def ensure_holidays_file() -> None:
-    """首次运行时生成休市表模板（A 股 / 港股 / 美股，按整日 YYYY-MM-DD）。"""
+    """首次运行时生成手动休市表模板（可选覆盖；自动休市表见 holidays-cache.json）。"""
     path = _holidays_file()
     try:
         if path.exists():
@@ -272,8 +277,8 @@ def ensure_holidays_file() -> None:
         pass
 
 
-def load_holidays() -> dict[str, set[dt.date]]:
-    """读取休市表；文件改动后按 mtime 自动重新加载。键：A / HK / US（A 也接受 CN）。"""
+def _load_manual_holidays() -> dict[str, set[dt.date]]:
+    """读取手动 holidays.json（用户额外补充/覆盖）；按 mtime 自动重载。"""
     path = _holidays_file()
     try:
         mt = path.stat().st_mtime_ns
@@ -302,6 +307,208 @@ def load_holidays() -> dict[str, set[dt.date]]:
         pass
     c["mtime"] = mt
     c["data"] = data
+    return data
+
+
+def _read_auto_holidays() -> dict:
+    """读取自动抓取的 holidays-cache.json（按 mtime 重载）。"""
+    path = _holidays_cache_file()
+    try:
+        mt = path.stat().st_mtime_ns
+    except Exception:
+        return {"A": {}, "HK": {}, "updated": 0.0}
+    c = _auto_holiday_cache
+    if c["mtime"] == mt and c["data"] is not None:
+        return c["data"]
+    out = {"A": {}, "HK": {}, "updated": 0.0}
+    try:
+        raw = json.loads(path.read_text(encoding="utf-8"))
+        if isinstance(raw, dict):
+            try:
+                out["updated"] = float(raw.get("updated") or 0.0)
+            except Exception:
+                pass
+            for mk in ("A", "HK"):
+                ym = raw.get(mk)
+                if not isinstance(ym, dict):
+                    continue
+                for y, vals in ym.items():
+                    if not isinstance(vals, list):
+                        continue
+                    ds = set()
+                    for v in vals:
+                        try:
+                            ds.add(dt.date.fromisoformat(str(v).strip()))
+                        except Exception:
+                            pass
+                    out[mk][str(y)] = ds
+    except Exception:
+        pass
+    c["mtime"] = mt
+    c["data"] = out
+    return out
+
+
+def _write_auto_holidays(cache: dict) -> None:
+    try:
+        _cfg_dir().mkdir(parents=True, exist_ok=True)
+        raw = {"updated": cache.get("updated", time.time())}
+        for mk in ("A", "HK"):
+            raw[mk] = {str(y): sorted(d.isoformat() for d in ds)
+                       for y, ds in cache.get(mk, {}).items()}
+        target = _holidays_cache_file()
+        tmp = target.with_suffix(".json.tmp")
+        tmp.write_text(json.dumps(raw, ensure_ascii=False, indent=1), encoding="utf-8")
+        os.replace(tmp, target)
+    except Exception:
+        pass
+
+
+def _fetch_cn_holidays(year: int) -> set[dt.date]:
+    """A 股休市日：来自 timor.tech 的年度中国法定节假日（只取 holiday=true 的工作日）。"""
+    raw = http(f"https://timor.tech/api/holiday/year/{year}", "utf-8", timeout=10)
+    data = json.loads(raw)
+    out = set()
+    for v in (data.get("holiday") or {}).values():
+        if isinstance(v, dict) and v.get("holiday") is True:
+            try:
+                d = dt.date.fromisoformat(str(v.get("date")))
+                if d.weekday() < 5:
+                    out.add(d)
+            except Exception:
+                pass
+    if not out:
+        raise ValueError("empty CN holiday data")
+    return out
+
+
+def _fetch_hk_holidays() -> dict[str, set[dt.date]]:
+    """港股休市日：香港政府 1823 官方公众假期 JSON（按年分组，取工作日）。"""
+    raw = http("https://www.1823.gov.hk/common/ical/en.json", "utf-8-sig", timeout=15)
+    j = json.loads(raw)
+    out: dict[str, set[dt.date]] = {}
+    vcs = j.get("vcalendar") or []
+    for vc in vcs:
+        for e in (vc.get("vevent") or []):
+            ds = e.get("dtstart")
+            if isinstance(ds, list) and ds:
+                s = str(ds[0])
+                if len(s) >= 8 and s[:8].isdigit():
+                    try:
+                        d = dt.date(int(s[:4]), int(s[4:6]), int(s[6:8]))
+                        if d.weekday() < 5:
+                            out.setdefault(str(d.year), set()).add(d)
+                    except Exception:
+                        pass
+    if not out:
+        raise ValueError("empty HK holiday data")
+    return out
+
+
+def _nth_weekday(year: int, month: int, weekday: int, n: int) -> dt.date:
+    first = dt.date(year, month, 1)
+    return first + dt.timedelta(days=(weekday - first.weekday()) % 7 + 7 * (n - 1))
+
+
+def _last_weekday(year: int, month: int, weekday: int) -> dt.date:
+    last = dt.date(year, 12, 31) if month == 12 else dt.date(year, month + 1, 1) - dt.timedelta(days=1)
+    return last - dt.timedelta(days=(last.weekday() - weekday) % 7)
+
+
+def _observed_weekday(d: dt.date) -> dt.date:
+    if d.weekday() == 5:
+        return d - dt.timedelta(days=1)
+    if d.weekday() == 6:
+        return d + dt.timedelta(days=1)
+    return d
+
+
+def _easter_sunday(year: int) -> dt.date:
+    a = year % 19
+    b = year // 100
+    c = year % 100
+    d = b // 4
+    e = b % 4
+    f = (b + 8) // 25
+    g = (b - f + 1) // 3
+    h = (19 * a + b - d - g + 15) % 30
+    i = c // 4
+    k = c % 4
+    l = (32 + 2 * e + 2 * i - h - k) % 7
+    m = (a + 11 * h + 22 * l) // 451
+    month = (h + l - 7 * m + 114) // 31
+    day = ((h + l - 7 * m + 114) % 31) + 1
+    return dt.date(year, month, day)
+
+
+def _nyse_holidays(year: int) -> set[dt.date]:
+    """美股 NYSE 固定休市日（按规则计算，不需要联网；不含半日市/临时休市）。"""
+    ds = set()
+    ny = dt.date(year, 1, 1)
+    if ny.weekday() == 6:                    # 周日 → 周一补休；周六不提前到周五
+        ds.add(ny + dt.timedelta(days=1))
+    elif ny.weekday() < 5:
+        ds.add(ny)
+    ds.add(_nth_weekday(year, 1, 0, 3))      # MLK Day
+    ds.add(_nth_weekday(year, 2, 0, 3))      # Presidents' Day
+    ds.add(_easter_sunday(year) - dt.timedelta(days=2))   # Good Friday
+    ds.add(_last_weekday(year, 5, 0))        # Memorial Day
+    if year >= 2022:
+        ds.add(_observed_weekday(dt.date(year, 6, 19)))   # Juneteenth
+    ds.add(_observed_weekday(dt.date(year, 7, 4)))        # Independence Day
+    ds.add(_nth_weekday(year, 9, 0, 1))      # Labor Day
+    ds.add(_nth_weekday(year, 11, 3, 4))     # Thanksgiving
+    ds.add(_observed_weekday(dt.date(year, 12, 25)))      # Christmas
+    return {d for d in ds if d.weekday() < 5}
+
+
+def refresh_holidays_cache(force: bool = False) -> bool:
+    """后台按年抓取 A 股 / 港股休市日，写入 holidays-cache.json；24h 内且年份齐全则跳过。"""
+    today = dt.date.today()
+    years = [str(today.year), str(today.year + 1)]
+    src = _read_auto_holidays()
+    cache = {"A": {k: set(v) for k, v in src.get("A", {}).items()},
+             "HK": {k: set(v) for k, v in src.get("HK", {}).items()},
+             "updated": float(src.get("updated") or 0)}
+    age = time.time() - cache["updated"]
+    fresh = age < 24 * 3600
+    have_all = all(y in cache.get("A", {}) and y in cache.get("HK", {}) for y in years)
+    if not force and fresh and have_all:
+        return False
+    changed = False
+    for y in years:
+        if force or not fresh or y not in cache.get("A", {}):
+            try:
+                cache.setdefault("A", {})[y] = _fetch_cn_holidays(int(y))
+                changed = True
+            except Exception:
+                pass
+    need_hk = any(force or not fresh or y not in cache.get("HK", {}) for y in years)
+    if need_hk:
+        try:
+            hk = _fetch_hk_holidays()
+            for y, ds in hk.items():
+                if force or not fresh or y not in cache.get("HK", {}):
+                    cache.setdefault("HK", {})[y] = ds
+                    changed = True
+        except Exception:
+            pass
+    if changed:
+        cache["updated"] = time.time()
+        _write_auto_holidays(cache)
+    return changed
+
+
+def load_holidays(now: dt.datetime | None = None) -> dict[str, set[dt.date]]:
+    """合并休市日：手动 holidays.json + 自动缓存（A/HK）+ 按规则计算的 NYSE（US）。"""
+    data = {k: set(v) for k, v in _load_manual_holidays().items()}
+    auto = _read_auto_holidays()
+    for mk in ("A", "HK"):
+        for ds in auto.get(mk, {}).values():
+            data[mk] |= ds
+    y = (now or dt.datetime.now()).year
+    for yy in (y - 1, y, y + 1):
+        data["US"] |= _nyse_holidays(yy)
     return data
 
 
@@ -1108,7 +1315,7 @@ def market_info(symbol: str, now: dt.datetime,
                 holidays: dict[str, set[dt.date]] | None = None) -> dict:
     """当前标的所属市场 + 时段说明 + 距开盘/收盘倒计时（周末 + 可配置休市表）。"""
     if holidays is None:
-        holidays = load_holidays()
+        holidays = load_holidays(now)
     s = (symbol or "").lower()
     if s.startswith("us"):
         hol = holidays.get("US", set())
@@ -1322,6 +1529,7 @@ class QuoteWidget:
         self._refresh_watch_quotes()
         root.after(REFRESH_MS, self._tick)
         root.after(15000, self._clock_tick)
+        threading.Thread(target=self._refresh_holidays_bg, daemon=True).start()
         root.after(400, self._poll_show)
         root.after(600, self._poll_outside_click)
         if XMAS and self.snow:
@@ -2129,6 +2337,14 @@ class QuoteWidget:
             pass
         self.root.after(15000, self._clock_tick)
 
+    def _refresh_holidays_bg(self):
+        """后台按年抓取休市表；拿到新数据后回到主线程重绘。"""
+        try:
+            if refresh_holidays_cache():
+                self.root.after(0, self.draw)
+        except Exception:
+            pass
+
     def _poll_outside_click(self):
         """展开态下点击窗口外 → 最小化到托盘。胶囊态不处理。
 
@@ -2229,7 +2445,7 @@ class QuoteWidget:
                  ("最高", fmt_price(info.get("high"), dec)),
                  ("最低", fmt_price(info.get("low"), dec))]
         now = dt.datetime.now()
-        holidays = load_holidays()
+        holidays = load_holidays(now)
         mk = market_info(self.symbol, now, holidays)
         st = mk["state"]
         stc_rgb = {"LIVE": C_UP, "PRE": MUTED, "AH": MUTED, "BREAK": MUTED}.get(st, DIM)
