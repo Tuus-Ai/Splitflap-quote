@@ -279,6 +279,36 @@ def _norm_symbol(symbol: str) -> str:
     return symbol
 
 
+def symbol_decimals(symbol: str) -> int:
+    """品种默认价格小数位：指数 2 位、场内 ETF/LOF 3 位、A 股 2 位、港股 3 位、美股 2 位。"""
+    s = _norm_symbol(symbol or "").lower()
+    if s.startswith(("sh000", "sz399")) or s in ("usixic", "usinx", "usdji", "usspx", "usvix"):
+        return 2
+    if s.startswith(("sh5", "sz1")):       # 沪深场内基金 / ETF / LOF
+        return 3
+    if s.startswith("hk"):
+        return 3
+    return 2
+
+
+def _raw_decimals(*vals) -> int:
+    """从接口返回的价格字符串里取小数位数（兼容末尾补 0 的固定位数）。"""
+    best = 0
+    for v in vals:
+        s = str(v).strip()
+        if "." in s:
+            best = max(best, len(s.split(".", 1)[1]))
+    return best
+
+
+def info_decimals(info: dict | None, symbol: str) -> int:
+    """一条行情的小数位：优先用接口原始字符串里的位数，没有则按品种默认。"""
+    d = (info or {}).get("decimals")
+    if isinstance(d, int) and d >= 0:
+        return d
+    return symbol_decimals(symbol)
+
+
 def _quote_sym(symbol: str) -> str:
     """行情端点代码：美股去掉交易所后缀（usAAPL.OQ → usAAPL）。"""
     s = symbol
@@ -331,6 +361,8 @@ def fetch_quote(symbol: str) -> dict | None:
             "pct": _f(p[32]), "high": _f(p[33]), "low": _f(p[34]),
             "amount": _f(p[37]), "turnover": _f(p[38]),
             "time": p[30], "trade": _f(p[6]),
+            "decimals": max(_raw_decimals(p[3], p[4], p[5], p[33], p[34]),
+                            symbol_decimals(symbol)),
         }
     return None
 
@@ -363,24 +395,26 @@ def fetch_quotes(symbols: list[str]) -> dict:
             "pct": _f(p[32]), "high": _f(p[33]), "low": _f(p[34]),
             "amount": _f(p[37]), "turnover": _f(p[38]),
             "time": p[30], "trade": _f(p[6]),
+            "decimals": max(_raw_decimals(p[3], p[4], p[5], p[33], p[34]),
+                            symbol_decimals(key)),
         }
         for orig in qmap.get(key, ()):
             out[orig] = info
     return out
 
 
-def fmt_price(v) -> str:
+def fmt_price(v, decimals: int = 2) -> str:
+    """统一价格格式：按品种小数位输出，保留末尾 0（ETF 3 位 / 指数 2 位）。"""
     if not isinstance(v, (int, float)):
         return "--"
-    return f"{v:.2f}" if abs(v) >= 10 else f"{v:.3f}"
+    return f"{v:.{decimals}f}"
 
 
-def chg_text(px, prev) -> str:
+def chg_text(px, prev, decimals: int = 2) -> str:
     """涨跌额（指数即点数），小数位跟价格对齐；数据不全返回空串。"""
     if not isinstance(px, (int, float)) or not isinstance(prev, (int, float)):
         return ""
-    c = px - prev
-    return f"{c:+.2f}" if abs(px) >= 10 else f"{c:+.3f}"
+    return f"{px - prev:+.{decimals}f}"
 
 
 def _sina_us_symbol(symbol: str) -> str | None:
@@ -644,7 +678,7 @@ def search(query: str, limit: int = 8) -> list[tuple[str, str]]:
     return out
 
 
-def compute_chart(period, series, prec, kline):
+def compute_chart(period, series, prec, kline, decimals: int = 2):
     """按渲染层同一套公式算出折线点（逻辑坐标），返回 (pts, labels)。"""
     x, y, x2, y2 = CHART_BOX
     w, h = x2 - x, y2 - y
@@ -661,7 +695,8 @@ def compute_chart(period, series, prec, kline):
         rng = hi - lo
         n = len(vals)
         pts = [(x + i * w / (n - 1), y + h - (v - lo) / rng * h) for i, v in enumerate(vals)]
-        labels = [f"{fmt_crosshair(series[i][0])}  {series[i][1]:.2f}" for i in range(n)]
+        labels = [f"{fmt_crosshair(series[i][0])}  {fmt_price(series[i][1], decimals)}"
+                  for i in range(n)]
         return pts, labels
     bars = kline
     if len(bars) < 2:
@@ -676,7 +711,7 @@ def compute_chart(period, series, prec, kline):
     n = len(bars)
     bw = w / n
     pts = [(x + i * bw + bw / 2, y + h - (b[2] - lo) / rng * h) for i, b in enumerate(bars)]
-    labels = [f"{bars[i][0]}  {bars[i][2]:.3f}" for i in range(n)]
+    labels = [f"{bars[i][0]}  {fmt_price(bars[i][2], decimals)}" for i in range(n)]
     return pts, labels
 
 
@@ -1302,8 +1337,9 @@ class QuoteWidget:
         px = info.get("price")
         pct = info.get("pct")
         if isinstance(px, (int, float)) and isinstance(pct, (int, float)):
-            chg = chg_text(px, info.get("prev"))
-            return " ".join(x for x in (name, fmt_price(px), chg, f"{pct:+.2f}%") if x)
+            dec = info_decimals(info, self.symbol)
+            chg = chg_text(px, info.get("prev"), dec)
+            return " ".join(x for x in (name, fmt_price(px, dec), chg, f"{pct:+.2f}%") if x)
         return name
 
     def _quit(self):
@@ -1813,7 +1849,7 @@ class QuoteWidget:
         self.err = ""
         self._watch_q[sym] = info
         self._chart_pts, self._chart_labels = compute_chart(
-            period, series, prec, kline)
+            period, series, prec, kline, info_decimals(info, sym))
         for i, (s, n) in enumerate(self.watch):
             if s == self.symbol and info.get("name"):
                 self.watch[i] = (s, info["name"])
@@ -1827,8 +1863,9 @@ class QuoteWidget:
         px = info.get("price")
         pct = info.get("pct")
         if name and isinstance(px, (int, float)) and isinstance(pct, (int, float)):
-            chg = chg_text(px, info.get("prev"))
-            txt = " ".join(x for x in (name, fmt_price(px), chg, f"{pct:+.2f}%") if x)
+            dec = info_decimals(info, self.symbol)
+            chg = chg_text(px, info.get("prev"), dec)
+            txt = " ".join(x for x in (name, fmt_price(px, dec), chg, f"{pct:+.2f}%") if x)
             self.root.title(txt)
             if self._tray is not None:
                 self._tray.title = txt
@@ -1850,7 +1887,8 @@ class QuoteWidget:
             self.series, self.kline, self.prec = series, kline, prec
             self.vwap = list(vwap or [])
             self._chart_pts, self._chart_labels = compute_chart(
-                self.period, self.series, self.prec, self.kline)
+                self.period, self.series, self.prec, self.kline,
+                info_decimals(info, sym))
             self.err = ""
             self.draw()
             self.root.after(600, self.refresh)    # 后台静默再刷最新
@@ -1957,7 +1995,8 @@ class QuoteWidget:
         if hasattr(self, "kline_full") and self.kline_full:
             self.kline = self.kline_full[-self.kcount:]
         self._chart_pts, self._chart_labels = compute_chart(
-            self.period, self.series, self.prec, self.kline)
+            self.period, self.series, self.prec, self.kline,
+            info_decimals(self.info, self.symbol))
         self.draw()
 
     # ------------------------------------------------ 绘制
@@ -1969,21 +2008,15 @@ class QuoteWidget:
         px = info.get("price")
         pct = info.get("pct")
         col = C_TEXT3 if pct in (None, 0) else (C_UP if pct > 0 else C_DOWN)
+        dec = info_decimals(info, self.symbol)
 
-        def fmt(v):
-            if not isinstance(v, (int, float)):
-                return "--"
-            if abs(v) >= 1000:
-                return f"{v:.2f}"          # 不要千分位逗号，只保留数字
-            if abs(v) >= 10:
-                return f"{v:.2f}"
-            return f"{v:.3f}"
-
-        px_txt = fmt(px)
+        px_txt = fmt_price(px, dec)
         pct_txt = f"{pct:+.2f}%" if isinstance(pct, (int, float)) else "--"
-        chg_txt = chg_text(px, info.get("prev"))
-        stats = [("昨收", fmt(info.get("prev"))), ("今开", fmt(info.get("open"))),
-                 ("最高", fmt(info.get("high"))), ("最低", fmt(info.get("low")))]
+        chg_txt = chg_text(px, info.get("prev"), dec)
+        stats = [("昨收", fmt_price(info.get("prev"), dec)),
+                 ("今开", fmt_price(info.get("open"), dec)),
+                 ("最高", fmt_price(info.get("high"), dec)),
+                 ("最低", fmt_price(info.get("low"), dec))]
         st, stc = market_state(self.symbol, dt.datetime.now())
         stc_rgb = {"LIVE": C_UP, "PRE": MUTED, "AH": MUTED, "BREAK": MUTED}.get(st, DIM)
         if XMAS and st == "BREAK":
@@ -2023,6 +2056,7 @@ class QuoteWidget:
         return {
             "name": name, "code": code.lstrip(".").upper(),
             "price_txt": px_txt, "pct_txt": pct_txt, "chg_txt": chg_txt, "price_color": col,
+            "decimals": dec,
             "currency": currency_label(self.symbol, code),
             "stats": stats, "state": st, "state_color": stc_rgb,
             "periods": PERIODS, "period": self.period,
@@ -2551,18 +2585,19 @@ def _render(state: dict, scale: float) -> Image.Image:
         put(d, (pad + nm_w + 6, wy + 2), sym, f_ws, C_TEXT3)   # 代码紧跟名称
         q = wq.get(sym) or {}
         px, pct, prev = q.get("price"), q.get("pct"), q.get("prev")
+        dec = info_decimals(q, sym)
         if isinstance(pct, (int, float)):
             pc = C_TEXT3 if pct == 0 else (C_UP if pct > 0 else C_DOWN)
             pct_txt = f"{pct:+.2f}%"
         else:
             pc = C_TEXT3
             pct_txt = "--"
-        chg_txt = chg_text(px, prev) or "--"
+        chg_txt = chg_text(px, prev, dec) or "--"
         if XMAS and LIGHT and pc in (C_UP, C_DOWN):
             pc = tuple(int(v * 0.93) for v in pc)       # 米白底上红绿数字加深 7%
         put(d, (right, wy + 2), pct_txt, f_ws, pc, "rm")
         put(d, (right - 42, wy + 2), chg_txt, f_ws, pc, "rm")
-        put(d, (right - 84, wy + 2), fmt_price(px), f_ws,
+        put(d, (right - 84, wy + 2), fmt_price(px, dec), f_ws,
             pc if isinstance(pct, (int, float)) else C_TEXT3, "rm")
         wy += WATCH_H
 
@@ -2795,6 +2830,9 @@ def _no_data(d, x, y, w, h):
 
 
 def _draw_chart(img, d, state, x, y, w, h):
+    dec = state.get("decimals")
+    if not isinstance(dec, int):
+        dec = symbol_decimals(state.get("symbol", ""))
     if state["chart_kind"] == "min":
         series = state["minute"]
         base = state["prec"]
@@ -2836,7 +2874,7 @@ def _draw_chart(img, d, state, x, y, w, h):
             last_vw = next((v for v in reversed(vw) if v is not None), None)
             if last_vw is not None:
                 # 图表右上角极小均价，颜色跟均线一致（跟 MA 图例一个套路）
-                put(d, (x + w, y + 4), f"均 {last_vw:.2f}", font_cjk(7),
+                put(d, (x + w, y + 4), f"均 {fmt_price(last_vw, dec)}", font_cjk(7),
                     vw_col[:3], "ra")
         if XMAS:
             zero_col = (176, 138, 72, 72) if LIGHT else (255, 214, 150, 80)
@@ -2844,15 +2882,15 @@ def _draw_chart(img, d, state, x, y, w, h):
             zero_col = (0, 0, 0, 55) if LIGHT else (255, 255, 255, 70)
         _dashed_line(d, x, by, x + w, by, zero_col, width=max(1, int(1.2 * SS)), dash=5, gap=4)
         f_s = font(F_MONO, 7)
-        put(d, (x, y + h + 13), f"max {hi - padv:.2f}", f_s, C_UP)
-        put(d, (x + w / 2, y + h + 13), f"min {lo + padv:.2f}", f_s, C_DOWN, "mm")
+        put(d, (x, y + h + 13), f"max {fmt_price(hi - padv, dec)}", f_s, C_UP)
+        put(d, (x + w / 2, y + h + 13), f"min {fmt_price(lo + padv, dec)}", f_s, C_DOWN, "mm")
         put(d, (x + w, y + h + 13), state["chart_tail"], f_s, C_TEXT3, "rm")
         # x 轴时间刻度
         for tx, txt in state.get("axis_ticks", []):
             put(d, (tx, y + h - 3), txt, f_s, C_TEXT3, "mm")
 
         _crosshair(img, d, state, x, y, w, h, pts,
-                   lambda i: f"{fmt_crosshair(series[i][0])}  {series[i][1]:.2f}")
+                   lambda i: f"{fmt_crosshair(series[i][0])}  {fmt_price(series[i][1], dec)}")
     else:
         bars = state["kline"]
         if len(bars) < 2:
@@ -3085,15 +3123,15 @@ def _draw_chart(img, d, state, x, y, w, h):
             for i in trend.get("bear", []):
                 _sig_label(i, "SELL", c_sell, above=True)
         f_s = font(F_MONO, 7)
-        put(d, (x, y + h + 13), f"max {hi - padv:.3f}", f_s, C_UP)
-        put(d, (x + w / 2, y + h + 13), f"min {lo + padv:.3f}", f_s, C_DOWN, "mm")
+        put(d, (x, y + h + 13), f"max {fmt_price(hi - padv, dec)}", f_s, C_UP)
+        put(d, (x + w / 2, y + h + 13), f"min {fmt_price(lo + padv, dec)}", f_s, C_DOWN, "mm")
         put(d, (x + w, y + h + 13), state["chart_tail"], f_s, C_TEXT3, "rm")
         # x 轴日期刻度（带年份）
         for tx, txt in state.get("axis_ticks", []):
             put(d, (tx, y + h - 3), txt, f_s, C_TEXT3, "mm")
         pts = [(x + i * bw + bw / 2, y + h - (b[2] - lo) / rng * h) for i, b in enumerate(bars)]
         _crosshair(img, d, state, x, y, w, h, pts,
-                   lambda i: f"{bars[i][0]}  {bars[i][2]:.3f}")
+                   lambda i: f"{bars[i][0]}  {fmt_price(bars[i][2], dec)}")
 
 
 def _crosshair(img, d, state, x, y, w, h, pts, fmt):
