@@ -26,21 +26,21 @@
       line-height: 1.65;
     }
     main {
-      max-width: 880px;
+      max-width: 900px;
       margin: 0 auto;
-      padding: 44px 20px 72px;
+      padding: 42px 20px 72px;
     }
-    h1 { font-size: 32px; margin: 0 0 8px; letter-spacing: -0.5px; }
-    h2 { font-size: 20px; margin: 34px 0 12px; }
-    .sub { color: var(--muted); font-size: 15px; margin-bottom: 24px; }
+    h1 { font-size: 34px; margin: 0 0 8px; letter-spacing: -0.6px; }
+    h2 { font-size: 20px; margin: 36px 0 14px; }
+    .sub { color: var(--muted); font-size: 15px; margin-bottom: 22px; }
     .hero {
       width: 100%;
       border-radius: 14px;
       border: 1px solid var(--line);
       display: block;
-      margin-bottom: 24px;
+      margin-bottom: 22px;
     }
-    .links { display: flex; flex-wrap: wrap; gap: 10px; margin-bottom: 28px; }
+    .links { display: flex; flex-wrap: wrap; gap: 10px; margin-bottom: 26px; }
     .links a {
       display: inline-block;
       padding: 8px 14px;
@@ -52,11 +52,27 @@
       font-size: 14px;
     }
     .links a:hover { border-color: var(--gold); }
+    .links a.primary { border-color: var(--gold); color: var(--gold); }
+
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 14px;
+      margin-bottom: 22px;
+    }
+    th, td {
+      text-align: left;
+      border-bottom: 1px solid var(--line);
+      padding: 10px 8px;
+      vertical-align: top;
+    }
+    th { color: var(--muted); font-weight: 500; width: 150px; }
+
     .grid {
       display: grid;
       grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
       gap: 12px;
-      margin-bottom: 24px;
+      margin-bottom: 22px;
     }
     .card {
       background: var(--card);
@@ -67,6 +83,47 @@
     }
     .card b { display: block; margin-bottom: 4px; }
     .card span { color: var(--muted); }
+
+    .shots {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 12px;
+      margin-bottom: 22px;
+      align-items: start;
+    }
+    .shot {
+      background: var(--card);
+      border: 1px solid var(--line);
+      border-radius: 12px;
+      overflow: hidden;
+    }
+    .shot img {
+      width: 100%;
+      display: block;
+    }
+    .shot .cap {
+      padding: 10px 12px;
+      font-size: 12px;
+      color: var(--muted);
+      border-top: 1px solid var(--line);
+    }
+    .shot.wide {
+      grid-column: 1 / -1;
+    }
+    .shot.wide img {
+      max-height: 260px;
+      object-fit: contain;
+      background: var(--bg);
+    }
+    .shot.full {
+      grid-column: 1 / -1;
+    }
+    .shot.full img {
+      max-height: 520px;
+      object-fit: contain;
+      background: var(--bg);
+    }
+
     details {
       background: var(--card);
       border: 1px solid var(--line);
@@ -76,6 +133,7 @@
     }
     summary { cursor: pointer; font-weight: 600; }
     details p { color: var(--muted); font-size: 14px; margin: 8px 0 0; }
+
     .note {
       color: var(--muted);
       font-size: 12px;
@@ -84,6 +142,12 @@
       margin-top: 28px;
     }
     code { color: var(--green); }
+
+    @media (max-width: 640px) {
+      .shots { grid-template-columns: 1fr; }
+      .shot.wide, .shot.full { grid-column: auto; }
+      h1 { font-size: 28px; }
+    }
   </style>
 </head>
 <body>
@@ -97,18 +161,39 @@
     <img class="hero" src="assets/hero.png" alt="Splitflap-quote desktop widget with split-flap price display">
 
     <div class="links">
+      <a class="primary" href="https://github.com/Tuus-Ai/Splitflap-quote/releases/latest">Download latest release</a>
       <a href="https://github.com/Tuus-Ai/Splitflap-quote">GitHub repository</a>
-      <a href="https://github.com/Tuus-Ai/Splitflap-quote/releases/latest">Download latest release</a>
       <a href="https://dev.to/tuusai/i-built-a-split-flap-stock-ticker-that-lives-in-the-corner-of-my-windows-desktop-1da">DEV.to technical post</a>
     </div>
 
-    <div class="grid">
-      <div class="card"><b>Split-flap price</b><span>Airport-board style digits, red up / green down, weak-tone decimals.</span></div>
-      <div class="card"><b>Markets</b><span>A-share, HK, US. Stocks, ETFs, indices.</span></div>
-      <div class="card"><b>Five periods</b><span>Intraday / 5-day / daily / weekly / monthly, with MA and optional trend signal.</span></div>
-      <div class="card"><b>Low interruption</b><span>Snap to top edge as a mini ticket, or click outside to hide to tray.</span></div>
-      <div class="card"><b>Local-first</b><span>No account, no backend, no telemetry. Watchlist stored as local JSON.</span></div>
-      <div class="card"><b>Windows only</b><span>Python + Tkinter + Pillow, single exe about 31 MB.</span></div>
+    <h2>What it does</h2>
+    <table>
+      <tr><th>Split-flap price</th><td>Airport-board style digits, red up / green down, weak-tone decimals.</td></tr>
+      <tr><th>Markets</th><td>A-share, HK, US. Stocks, ETFs, indices.</td></tr>
+      <tr><th>Periods</th><td>Intraday / 5-day / daily / weekly / monthly, with MA and optional trend signal.</td></tr>
+      <tr><th>Low interruption</th><td>Snap to top edge as a mini ticket, or click outside to hide to tray.</td></tr>
+      <tr><th>Local-first</th><td>No account, no backend, no telemetry. Watchlist stored as local JSON.</td></tr>
+      <tr><th>Platform</th><td>Windows 10/11 only. Python + Tkinter + Pillow, single exe about 31 MB.</td></tr>
+    </table>
+
+    <h2>Screenshots</h2>
+    <div class="shots">
+      <div class="shot">
+        <img src="assets/card-dark.png" alt="Dark theme expanded card">
+        <div class="cap">Dark theme · expanded card</div>
+      </div>
+      <div class="shot">
+        <img src="assets/card-light.png" alt="Light theme expanded card">
+        <div class="cap">Light theme · expanded card</div>
+      </div>
+      <div class="shot wide">
+        <img src="assets/capsule.png" alt="Top-edge mini ticket">
+        <div class="cap">Top-edge mini ticket · same render as the expanded card</div>
+      </div>
+      <div class="shot full">
+        <img src="assets/periods.png" alt="Periods and trend overlay">
+        <div class="cap">Periods + trend overlay</div>
+      </div>
     </div>
 
     <h2>When to use</h2>
