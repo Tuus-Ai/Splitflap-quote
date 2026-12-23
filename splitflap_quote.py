@@ -1025,11 +1025,11 @@ def _next_us_weekday(et_now: dt.datetime, hour: int, minute: int) -> dt.datetime
 
 
 def _countdown_text(target: dt.datetime, now: dt.datetime) -> str:
+    """倒计时：分钟向上取整，显示 03h35m（不显示秒，跨天按总小时数）。"""
     secs = max(0.0, (target - now).total_seconds())
     mins = int(math.ceil(secs / 60.0))
-    days, rem = divmod(mins, 1440)
-    h, m = divmod(rem, 60)
-    return f"{days}天{h:02d}:{m:02d}" if days else f"{h:02d}:{m:02d}"
+    h, m = divmod(mins, 60)
+    return f"{h:02d}h{m:02d}m"
 
 
 _STATE_COLOR = {"LIVE": UP, "PRE": MUTED, "AH": MUTED, "BREAK": MUTED, "CLOSED": DIM}
