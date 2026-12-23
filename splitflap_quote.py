@@ -973,46 +973,155 @@ STATE_LABEL = {
 }
 
 
-def market_state(symbol: str, now: dt.datetime) -> tuple[str, str]:
-    """(状态文字, 颜色)。文字是显示用的英文（LIVE / BREAK / CLOSED / PRE / AH）。"""
-    if symbol.startswith("us"):
-        # 美股：按北京时间近似 ET（冬令时 +13h / 夏令时 +12h）
-        #   常规盘 21:30~04:00 → LIVE
-        #   盘前    16:00~21:30 → PRE
-        #   盘后    04:00~09:00 → AH
-        t = now.hour * 60 + now.minute
-        if 21 * 60 + 30 <= t or t < 4 * 60:
-            return "LIVE", UP
-        if 16 * 60 <= t < 21 * 60 + 30:
-            return "PRE", MUTED
-        if 4 * 60 <= t < 9 * 60:
-            return "AH", MUTED
-        return "CLOSED", DIM
-    if symbol.startswith("hk"):
-        t = now.hour * 60 + now.minute
-        if 9 * 60 + 30 <= t < 12 * 60 + 10:
-            return "LIVE", UP
-        if 13 * 60 <= t < 16 * 60 + 10:
-            return "LIVE", UP
-        if 9 * 60 <= t < 9 * 60 + 30:
-            return "PRE", MUTED
-        if 16 * 60 + 10 <= t < 17 * 60:
-            return "AH", MUTED
-        return "CLOSED", DIM
+def _nth_sunday(year: int, month: int, n: int) -> dt.date:
+    first = dt.date(year, month, 1)
+    return first + dt.timedelta(days=(6 - first.weekday()) % 7 + 7 * (n - 1))
+
+
+def _us_et_tz_on_date(d: dt.date) -> dt.timezone:
+    """美东时区（含夏令时）：3 月第二个周日 ~ 11 月第一个周日。"""
+    start = _nth_sunday(d.year, 3, 2)
+    end = _nth_sunday(d.year, 11, 1)
+    return dt.timezone(dt.timedelta(hours=-4 if start <= d < end else -5))
+
+
+def _us_eastern(now: dt.datetime) -> dt.datetime:
+    """把本地时间换成美东时间（带 DST），用于美股状态/倒计时。"""
+    utc = now.astimezone(dt.timezone.utc)
+    d = utc.date()
+    start = _nth_sunday(d.year, 3, 2)
+    end = _nth_sunday(d.year, 11, 1)
+    start_utc = dt.datetime.combine(start, dt.time(7, 0), tzinfo=dt.timezone.utc)
+    end_utc = dt.datetime.combine(end, dt.time(6, 0), tzinfo=dt.timezone.utc)
+    tz = dt.timezone(dt.timedelta(hours=-4 if start_utc <= utc < end_utc else -5))
+    return utc.astimezone(tz)
+
+
+def _next_weekday(now: dt.datetime, hour: int, minute: int) -> dt.datetime:
+    """下一个工作日 hour:minute（A股 / 港股；周末跳过）。"""
+    cand = now.replace(hour=hour, minute=minute, second=0, microsecond=0)
+    if cand > now and now.weekday() < 5:
+        return cand
+    d = now.date() + dt.timedelta(days=1)
+    while d.weekday() >= 5:
+        d += dt.timedelta(days=1)
+    return dt.datetime(d.year, d.month, d.day, hour, minute)
+
+
+def _next_us_weekday(et_now: dt.datetime, hour: int, minute: int) -> dt.datetime:
+    """美东下一个工作日 hour:minute（跨夏令时按目标日期取偏移）。"""
+    d = et_now.date()
+    tz = _us_et_tz_on_date(d)
+    cand = dt.datetime(d.year, d.month, d.day, hour, minute, tzinfo=tz)
+    if cand > et_now and et_now.weekday() < 5:
+        return cand
+    d += dt.timedelta(days=1)
+    while d.weekday() >= 5:
+        d += dt.timedelta(days=1)
+    tz = _us_et_tz_on_date(d)
+    return dt.datetime(d.year, d.month, d.day, hour, minute, tzinfo=tz)
+
+
+def _countdown_text(target: dt.datetime, now: dt.datetime) -> str:
+    secs = max(0.0, (target - now).total_seconds())
+    mins = int(math.ceil(secs / 60.0))
+    days, rem = divmod(mins, 1440)
+    h, m = divmod(rem, 60)
+    return f"{days}天{h:02d}:{m:02d}" if days else f"{h:02d}:{m:02d}"
+
+
+_STATE_COLOR = {"LIVE": UP, "PRE": MUTED, "AH": MUTED, "BREAK": MUTED, "CLOSED": DIM}
+
+
+def _mk_info(market: str, state: str, session: str, c_label: str,
+             target: dt.datetime, now: dt.datetime) -> dict:
+    return {"market": market, "state": state, "session": session,
+            "color": _STATE_COLOR.get(state, DIM),
+            "countdown_label": c_label,
+            "countdown": _countdown_text(target, now)}
+
+
+def market_info(symbol: str, now: dt.datetime) -> dict:
+    """当前标的所属市场 + 时段说明 + 距开盘/收盘倒计时（统一入口）。"""
+    s = (symbol or "").lower()
+    if s.startswith("us"):
+        et = _us_eastern(now)
+        wd = et.weekday()
+        if wd >= 5:
+            return _mk_info("美股", "CLOSED", "休市", "距开盘",
+                            _next_us_weekday(et, 9, 30), et)
+        t = et.hour * 60 + et.minute + et.second / 60
+        if t < 4 * 60:
+            return _mk_info("美股", "CLOSED", "已收盘", "距开盘",
+                            _next_us_weekday(et, 9, 30), et)
+        if t < 9 * 60 + 30:
+            return _mk_info("美股", "PRE", "盘前", "距开盘",
+                            et.replace(hour=9, minute=30, second=0, microsecond=0), et)
+        if t < 16 * 60:
+            return _mk_info("美股", "LIVE", "盘中", "距收盘",
+                            et.replace(hour=16, minute=0, second=0, microsecond=0), et)
+        if t < 20 * 60:
+            return _mk_info("美股", "AH", "盘后", "距收盘",
+                            et.replace(hour=20, minute=0, second=0, microsecond=0), et)
+        return _mk_info("美股", "CLOSED", "已收盘", "距开盘",
+                        _next_us_weekday(et, 9, 30), et)
+
+    if s.startswith("hk"):
+        wd = now.weekday()
+        if wd >= 5:
+            return _mk_info("港股", "CLOSED", "休市", "距开盘",
+                            _next_weekday(now, 9, 30), now)
+        t = now.hour * 60 + now.minute + now.second / 60
+        if t < 9 * 60:
+            return _mk_info("港股", "CLOSED", "未开盘", "距开盘",
+                            _next_weekday(now, 9, 30), now)
+        if t < 9 * 60 + 30:
+            return _mk_info("港股", "PRE", "盘前", "距开盘",
+                            now.replace(hour=9, minute=30, second=0, microsecond=0), now)
+        if t < 12 * 60 + 10:
+            return _mk_info("港股", "LIVE", "早盘", "距收盘",
+                            now.replace(hour=16, minute=10, second=0, microsecond=0), now)
+        if t < 13 * 60:
+            return _mk_info("港股", "BREAK", "午休", "距开盘",
+                            now.replace(hour=13, minute=0, second=0, microsecond=0), now)
+        if t < 16 * 60 + 10:
+            return _mk_info("港股", "LIVE", "午盘", "距收盘",
+                            now.replace(hour=16, minute=10, second=0, microsecond=0), now)
+        if t < 17 * 60:
+            return _mk_info("港股", "AH", "盘后", "距收盘",
+                            now.replace(hour=17, minute=0, second=0, microsecond=0), now)
+        return _mk_info("港股", "CLOSED", "已收盘", "距开盘",
+                        _next_weekday(now, 9, 30), now)
+
+    # A 股（sh / sz / bj；默认）
     wd = now.weekday()
     if wd >= 5:
-        return "CLOSED", DIM
-    t = now.hour * 60 + now.minute
-    if 9 * 60 + 15 <= t < 9 * 60 + 30:
-        return "PRE", MUTED
-    if 9 * 60 + 30 <= t < 11 * 60 + 30 or 13 * 60 <= t < 15 * 60:
-        return "LIVE", UP
-    if 11 * 60 + 30 <= t < 13 * 60:
-        return "BREAK", MUTED
-    # A 股没有真正的盘后交易，15:00 后直接收盘
-    if t >= 15 * 60:
-        return "CLOSED", DIM
-    return "CLOSED", DIM
+        return _mk_info("A股", "CLOSED", "休市", "距开盘",
+                        _next_weekday(now, 9, 30), now)
+    t = now.hour * 60 + now.minute + now.second / 60
+    if t < 9 * 60 + 15:
+        return _mk_info("A股", "CLOSED", "未开盘", "距开盘",
+                        _next_weekday(now, 9, 30), now)
+    if t < 9 * 60 + 30:
+        return _mk_info("A股", "PRE", "盘前", "距开盘",
+                        now.replace(hour=9, minute=30, second=0, microsecond=0), now)
+    if t < 11 * 60 + 30:
+        return _mk_info("A股", "LIVE", "早盘", "距收盘",
+                        now.replace(hour=15, minute=0, second=0, microsecond=0), now)
+    if t < 13 * 60:
+        return _mk_info("A股", "BREAK", "午休", "距开盘",
+                        now.replace(hour=13, minute=0, second=0, microsecond=0), now)
+    if t < 15 * 60:
+        return _mk_info("A股", "LIVE", "午盘", "距收盘",
+                        now.replace(hour=15, minute=0, second=0, microsecond=0), now)
+    return _mk_info("A股", "CLOSED", "已收盘", "距开盘",
+                    _next_weekday(now, 9, 30), now)
+
+
+def market_state(symbol: str, now: dt.datetime) -> tuple[str, str]:
+    """兼容旧调用：(状态文字, 颜色)；完整信息用 market_info()。"""
+    mk = market_info(symbol, now)
+    return mk["state"], mk["color"]
 
 
 # ================================================================ 界面
@@ -1130,6 +1239,8 @@ class QuoteWidget:
         self._menu_guard_until = 0.0  # 菜单打开/刚关闭时，不触发「点窗口外」
         self._prev_lbutton = False  # 上一轮左键状态（做按下沿检测）
         self._was_viewable = False  # 上一轮窗口是否可见（防止托盘恢复时误判）
+        self._clock_sig = None      # 市场状态 / 时段 / 倒计时签名（变化才重绘）
+        self._last_market_state = None
         self._place()
         self.draw()                     # 先把第一帧画出来，显示时不会是空白
         # 先把 Tk 顶层外壳建出来：仍处于 withdrawn + alpha=0，此时去边框/定位，
@@ -1140,6 +1251,7 @@ class QuoteWidget:
         self.refresh()
         self._refresh_watch_quotes()
         root.after(REFRESH_MS, self._tick)
+        root.after(15000, self._clock_tick)
         root.after(400, self._poll_show)
         root.after(600, self._poll_outside_click)
         if XMAS and self.snow:
@@ -1918,6 +2030,25 @@ class QuoteWidget:
         self._refresh_watch_quotes()
         self.root.after((300000 if closed else REFRESH_MS), self._tick)
 
+    def _clock_tick(self):
+        """轻量时钟：市场状态 / 时段 / 倒计时变化时重绘；跨时段自动刷新行情。"""
+        try:
+            mk = market_info(self.symbol, dt.datetime.now())
+            sig = (mk["state"], mk["session"], mk["countdown"])
+            prev = self._last_market_state
+            self._last_market_state = mk["state"]
+            changed = sig != self._clock_sig
+            self._clock_sig = sig
+            if prev is not None and prev != mk["state"]:
+                self.refresh()
+                self._refresh_watch_quotes()
+                changed = True
+            if changed:
+                self.draw()
+        except Exception:
+            pass
+        self.root.after(15000, self._clock_tick)
+
     def _poll_outside_click(self):
         """展开态下点击窗口外 → 最小化到托盘。胶囊态不处理。
 
@@ -2017,10 +2148,13 @@ class QuoteWidget:
                  ("今开", fmt_price(info.get("open"), dec)),
                  ("最高", fmt_price(info.get("high"), dec)),
                  ("最低", fmt_price(info.get("low"), dec))]
-        st, stc = market_state(self.symbol, dt.datetime.now())
+        now = dt.datetime.now()
+        mk = market_info(self.symbol, now)
+        st = mk["state"]
         stc_rgb = {"LIVE": C_UP, "PRE": MUTED, "AH": MUTED, "BREAK": MUTED}.get(st, DIM)
         if XMAS and st == "BREAK":
             stc_rgb = (236, 198, 118) if not LIGHT else (170, 128, 56)   # 圣诞：BREAK 暖金小灯点
+        watch_states = {sym: market_info(sym, now)["state"] for sym, _ in self.watch}
 
         minute, prec = ([], None)
         kline = []
@@ -2059,6 +2193,9 @@ class QuoteWidget:
             "decimals": dec,
             "currency": currency_label(self.symbol, code),
             "stats": stats, "state": st, "state_color": stc_rgb,
+            "market": mk["market"], "session": mk["session"],
+            "countdown_label": mk["countdown_label"], "countdown": mk["countdown"],
+            "watch_states": watch_states,
             "periods": PERIODS, "period": self.period,
             "chart_kind": kind, "minute": minute, "kline": kline, "prec": prec,
             "chart_tail": tail, "watch": self.watch, "symbol": self.symbol,
@@ -2452,6 +2589,13 @@ def _render(state: dict, scale: float) -> Image.Image:
         d.ellipse(((dot_x - dot_r) * SS, (ny - dot_r) * SS, (dot_x + dot_r) * SS, (ny + dot_r) * SS),
                   fill=stc)                                   # 点在右，整体横向居中
 
+    # 所属市场 + 交易时段 + 距开盘/收盘倒计时（状态胶囊下方的小字）
+    mk_line = " · ".join(x for x in (state.get("market"), state.get("session")) if x)
+    if state.get("countdown"):
+        mk_line += f" · {state.get('countdown_label', '')} {state['countdown']}"
+    if mk_line:
+        put(d, (right, ny + 22), mk_line, font_cjk(7), C_TEXT3, "rm")
+
     # 圣诞限定：票根式装饰（左上短 L 角标 + 右上小圣诞树 + 角落雪点）；不遮价格 / 涨跌 / 标签
     if XMAS:
         _acc = xmas_accent()
@@ -2563,9 +2707,12 @@ def _render(state: dict, scale: float) -> Image.Image:
     f_wn = font_cjk(9, bold=True)
     f_ws = font(F_MONO, 7)
     wq = state.get("watch_q") or {}
+    wstates = state.get("watch_states") or {}
     wy = ly + 26
     for sym, nm in vis:
         sel = sym == state["symbol"]
+        mst = wstates.get(sym)
+        dim = bool(mst and mst != "LIVE")           # 非 LIVE（休市 / 午休 / 盘前 / 盘后）淡化，突出 LIVE
         if sel:
             if XMAS:
                 row_fill = mix((64, 124, 96) if not LIGHT else (96, 136, 112), CARD_BG, 0.30) \
@@ -2580,9 +2727,15 @@ def _render(state: dict, scale: float) -> Image.Image:
                 d.rectangle(((pad - 4) * SS, (wy - 7) * SS, (pad - 2) * SS, (wy + 11) * SS),
                             fill=stub + (255,))
         nm_txt = nm[:9]
-        put(d, (pad, wy + 2), nm_txt, f_wn, TEXT if sel else C_TEXT2)
+        nm_col = TEXT if sel else C_TEXT2
+        if dim:
+            nm_col = mix(nm_col, CARD_BG, 0.45)
+            sym_col = mix(C_TEXT3, CARD_BG, 0.45)
+        else:
+            sym_col = C_TEXT3
+        put(d, (pad, wy + 2), nm_txt, f_wn, nm_col)
         nm_w = text_size(d, nm_txt, f_wn)[0] / SS
-        put(d, (pad + nm_w + 6, wy + 2), sym, f_ws, C_TEXT3)   # 代码紧跟名称
+        put(d, (pad + nm_w + 6, wy + 2), sym, f_ws, sym_col)   # 代码紧跟名称
         q = wq.get(sym) or {}
         px, pct, prev = q.get("price"), q.get("pct"), q.get("prev")
         dec = info_decimals(q, sym)
@@ -2595,10 +2748,12 @@ def _render(state: dict, scale: float) -> Image.Image:
         chg_txt = chg_text(px, prev, dec) or "--"
         if XMAS and LIGHT and pc in (C_UP, C_DOWN):
             pc = tuple(int(v * 0.93) for v in pc)       # 米白底上红绿数字加深 7%
-        put(d, (right, wy + 2), pct_txt, f_ws, pc, "rm")
-        put(d, (right - 42, wy + 2), chg_txt, f_ws, pc, "rm")
-        put(d, (right - 84, wy + 2), fmt_price(px, dec), f_ws,
-            pc if isinstance(pct, (int, float)) else C_TEXT3, "rm")
+        pc_row = mix(pc, CARD_BG, 0.45) if dim else pc
+        px_col = pc_row if isinstance(pct, (int, float)) else (
+            mix(C_TEXT3, CARD_BG, 0.45) if dim else C_TEXT3)
+        put(d, (right, wy + 2), pct_txt, f_ws, pc_row, "rm")
+        put(d, (right - 42, wy + 2), chg_txt, f_ws, pc_row, "rm")
+        put(d, (right - 84, wy + 2), fmt_price(px, dec), f_ws, px_col, "rm")
         wy += WATCH_H
 
     # ---------------- 页脚 ----------------
