@@ -5,6 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Splitflap-quote — a split-flap stock ticker for Windows desktop</title>
   <meta name="description" content="A minimal Windows desktop quote widget with split-flap price display. A-share, HK and US markets. Free public data, single exe, no account.">
+  <meta name="keywords" content="Windows desktop stock widget, split-flap ticker, A-share, HK stock, US stock, Python Tkinter Pillow, open source">
   <style>
     :root {
       --bg: #0b0f15;
@@ -14,6 +15,7 @@
       --muted: #8b97a6;
       --gold: #ffd166;
       --green: #3ddc84;
+      --red: #ff5c7a;
     }
     * { box-sizing: border-box; }
     body {
@@ -21,23 +23,24 @@
       background: var(--bg);
       color: var(--text);
       font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "Microsoft YaHei", sans-serif;
-      line-height: 1.6;
+      line-height: 1.65;
     }
     main {
-      max-width: 860px;
+      max-width: 880px;
       margin: 0 auto;
-      padding: 48px 20px 72px;
+      padding: 44px 20px 72px;
     }
     h1 { font-size: 32px; margin: 0 0 8px; letter-spacing: -0.5px; }
-    .sub { color: var(--muted); font-size: 15px; margin-bottom: 28px; }
+    h2 { font-size: 20px; margin: 34px 0 12px; }
+    .sub { color: var(--muted); font-size: 15px; margin-bottom: 24px; }
     .hero {
       width: 100%;
       border-radius: 14px;
       border: 1px solid var(--line);
       display: block;
-      margin-bottom: 28px;
+      margin-bottom: 24px;
     }
-    .links { display: flex; flex-wrap: wrap; gap: 10px; margin-bottom: 32px; }
+    .links { display: flex; flex-wrap: wrap; gap: 10px; margin-bottom: 28px; }
     .links a {
       display: inline-block;
       padding: 8px 14px;
@@ -53,7 +56,7 @@
       display: grid;
       grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
       gap: 12px;
-      margin-bottom: 28px;
+      margin-bottom: 24px;
     }
     .card {
       background: var(--card);
@@ -64,6 +67,15 @@
     }
     .card b { display: block; margin-bottom: 4px; }
     .card span { color: var(--muted); }
+    details {
+      background: var(--card);
+      border: 1px solid var(--line);
+      border-radius: 12px;
+      padding: 12px 14px;
+      margin-bottom: 10px;
+    }
+    summary { cursor: pointer; font-weight: 600; }
+    details p { color: var(--muted); font-size: 14px; margin: 8px 0 0; }
     .note {
       color: var(--muted);
       font-size: 12px;
@@ -77,7 +89,10 @@
 <body>
   <main>
     <h1>Splitflap-quote</h1>
-    <p class="sub">把行情钉在 Windows 桌面角落的小窗。翻牌价格 · A股 / 港股 / 美股 · 单文件 exe · 免费公开数据。</p>
+    <p class="sub">
+      A minimal Windows desktop quote widget with a split-flap price display.
+      A-share / HK / US markets. Single exe, free public data, no account.
+    </p>
 
     <img class="hero" src="assets/hero.png" alt="Splitflap-quote desktop widget with split-flap price display">
 
@@ -88,17 +103,46 @@
     </div>
 
     <div class="grid">
-      <div class="card"><b>Split-flap price</b><span>登机牌式翻牌，红涨绿跌，小数位弱一档同色区分。</span></div>
-      <div class="card"><b>Markets</b><span>上交所 / 深交所 / 港股 / 美股，个股、ETF、指数。</span></div>
-      <div class="card"><b>Five periods</b><span>分时 / 5日 / 日K / 周K / 月K，日K及以上带 MA 与趋势信号。</span></div>
-      <div class="card"><b>Low interruption</b><span>拖到上边收成迷你登机牌，点外部最小化托盘。</span></div>
-      <div class="card"><b>Local-first</b><span>无账号、无后端、无遥测；自选存本机 JSON。</span></div>
-      <div class="card"><b>Windows only</b><span>Python + Tkinter + Pillow，单文件约 31 MB。</span></div>
+      <div class="card"><b>Split-flap price</b><span>Airport-board style digits, red up / green down, weak-tone decimals.</span></div>
+      <div class="card"><b>Markets</b><span>A-share, HK, US. Stocks, ETFs, indices.</span></div>
+      <div class="card"><b>Five periods</b><span>Intraday / 5-day / daily / weekly / monthly, with MA and optional trend signal.</span></div>
+      <div class="card"><b>Low interruption</b><span>Snap to top edge as a mini ticket, or click outside to hide to tray.</span></div>
+      <div class="card"><b>Local-first</b><span>No account, no backend, no telemetry. Watchlist stored as local JSON.</span></div>
+      <div class="card"><b>Windows only</b><span>Python + Tkinter + Pillow, single exe about 31 MB.</span></div>
     </div>
 
+    <h2>When to use</h2>
+    <div class="grid">
+      <div class="card"><b>Good fit</b><span>Glancing at one symbol during work, keeping a low-profile ticker in the corner of the desktop.</span></div>
+      <div class="card"><b>Not a fit</b><span>High-frequency trading, automatic order execution, full-market quant screening, or investment advice.</span></div>
+    </div>
+
+    <h2>FAQ</h2>
+    <details>
+      <summary>Does it need an API key or account?</summary>
+      <p>No. It uses free public market endpoints, renders locally, and stores settings on your machine.</p>
+    </details>
+    <details>
+      <summary>Which markets and instruments are supported?</summary>
+      <p>A-share, Hong Kong and US markets. Stocks, ETFs and indices. Search accepts names or codes.</p>
+    </details>
+    <details>
+      <summary>Does it work on macOS or Linux?</summary>
+      <p>No. It uses Win32 APIs for the borderless window, color-key transparency and tray behavior, so it is Windows 10/11 only.</p>
+    </details>
+    <details>
+      <summary>Why does Windows SmartScreen warn on first launch?</summary>
+      <p>The exe is not code-signed. Choose “More info → Run anyway”. Building from source locally avoids the unknown-publisher warning.</p>
+    </details>
+    <details>
+      <summary>Is the trend signal investment advice?</summary>
+      <p>No. It is an indicator demo based on price movement and ALMA smoothing. It does not predict prices or recommend trades.</p>
+    </details>
+
     <p class="note">
-      本工具只展示行情，不提供任何投资建议。数据来自公开接口，可能有延迟，请以交易所和券商正式数据为准。
-      趋势信号仅为基于价格变化与 ALMA 平滑的指标演示，不构成投资建议。
+      This tool only displays market data and does not provide investment advice.
+      Data comes from public endpoints and may be delayed; use exchange or broker data for official prices.
+      Trend signals are indicator demos only, not investment advice.
     </p>
   </main>
 </body>
