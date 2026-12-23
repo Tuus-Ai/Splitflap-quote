@@ -252,6 +252,59 @@ def save_settings(data: dict) -> None:
         pass
 
 
+def _holidays_file() -> Path:
+    return _cfg_dir() / "holidays.json"
+
+
+_holiday_cache = {"mtime": None, "data": None}
+
+
+def ensure_holidays_file() -> None:
+    """首次运行时生成休市表模板（A 股 / 港股 / 美股，按整日 YYYY-MM-DD）。"""
+    path = _holidays_file()
+    try:
+        if path.exists():
+            return
+        _cfg_dir().mkdir(parents=True, exist_ok=True)
+        path.write_text(json.dumps({"A": [], "HK": [], "US": []}, ensure_ascii=False, indent=1),
+                        encoding="utf-8")
+    except Exception:
+        pass
+
+
+def load_holidays() -> dict[str, set[dt.date]]:
+    """读取休市表；文件改动后按 mtime 自动重新加载。键：A / HK / US（A 也接受 CN）。"""
+    path = _holidays_file()
+    try:
+        mt = path.stat().st_mtime_ns
+    except Exception:
+        return {"A": set(), "HK": set(), "US": set()}
+    c = _holiday_cache
+    if c["mtime"] == mt and c["data"] is not None:
+        return c["data"]
+    data = {"A": set(), "HK": set(), "US": set()}
+    try:
+        raw = json.loads(path.read_text(encoding="utf-8"))
+        if isinstance(raw, dict):
+            for k in ("A", "HK", "US"):
+                vals = raw.get(k)
+                if k == "A" and not vals:
+                    vals = raw.get("CN")
+                if not isinstance(vals, list):
+                    continue
+                for item in vals:
+                    v = item.get("date") if isinstance(item, dict) else item
+                    try:
+                        data[k].add(dt.date.fromisoformat(str(v).strip()))
+                    except Exception:
+                        pass
+    except Exception:
+        pass
+    c["mtime"] = mt
+    c["data"] = data
+    return data
+
+
 DEFAULT_WATCH = [
     ("sh000001", "上证指数"), ("sz399001", "深证成指"), ("sz399006", "创业板指"),
     ("sh000300", "沪深300"), ("sh510300", "沪深300ETF"), ("usIXIC", "纳斯达克"),
@@ -999,26 +1052,34 @@ def _us_eastern(now: dt.datetime) -> dt.datetime:
     return utc.astimezone(tz)
 
 
-def _next_weekday(now: dt.datetime, hour: int, minute: int) -> dt.datetime:
-    """下一个工作日 hour:minute（A股 / 港股；周末跳过）。"""
+def _closed_day(d: dt.date, holidays: set[dt.date]) -> bool:
+    return d.weekday() >= 5 or d in holidays
+
+
+def _next_weekday(now: dt.datetime, hour: int, minute: int,
+                  holidays: set[dt.date] | None = None) -> dt.datetime:
+    """下一个交易日 hour:minute（A股 / 港股；跳过周末和休市日）。"""
+    holidays = holidays or set()
     cand = now.replace(hour=hour, minute=minute, second=0, microsecond=0)
-    if cand > now and now.weekday() < 5:
+    if cand > now and now.weekday() < 5 and now.date() not in holidays:
         return cand
     d = now.date() + dt.timedelta(days=1)
-    while d.weekday() >= 5:
+    while _closed_day(d, holidays):
         d += dt.timedelta(days=1)
     return dt.datetime(d.year, d.month, d.day, hour, minute)
 
 
-def _next_us_weekday(et_now: dt.datetime, hour: int, minute: int) -> dt.datetime:
-    """美东下一个工作日 hour:minute（跨夏令时按目标日期取偏移）。"""
+def _next_us_weekday(et_now: dt.datetime, hour: int, minute: int,
+                     holidays: set[dt.date] | None = None) -> dt.datetime:
+    """美东下一个交易日 hour:minute（跨夏令时按目标日期取偏移；跳过周末和休市日）。"""
+    holidays = holidays or set()
     d = et_now.date()
     tz = _us_et_tz_on_date(d)
     cand = dt.datetime(d.year, d.month, d.day, hour, minute, tzinfo=tz)
-    if cand > et_now and et_now.weekday() < 5:
+    if cand > et_now and et_now.weekday() < 5 and d not in holidays:
         return cand
     d += dt.timedelta(days=1)
-    while d.weekday() >= 5:
+    while _closed_day(d, holidays):
         d += dt.timedelta(days=1)
     tz = _us_et_tz_on_date(d)
     return dt.datetime(d.year, d.month, d.day, hour, minute, tzinfo=tz)
@@ -1043,19 +1104,23 @@ def _mk_info(market: str, state: str, session: str, c_label: str,
             "countdown": _countdown_text(target, now)}
 
 
-def market_info(symbol: str, now: dt.datetime) -> dict:
-    """当前标的所属市场 + 时段说明 + 距开盘/收盘倒计时（统一入口）。"""
+def market_info(symbol: str, now: dt.datetime,
+                holidays: dict[str, set[dt.date]] | None = None) -> dict:
+    """当前标的所属市场 + 时段说明 + 距开盘/收盘倒计时（周末 + 可配置休市表）。"""
+    if holidays is None:
+        holidays = load_holidays()
     s = (symbol or "").lower()
     if s.startswith("us"):
+        hol = holidays.get("US", set())
         et = _us_eastern(now)
         wd = et.weekday()
-        if wd >= 5:
+        if wd >= 5 or et.date() in hol:
             return _mk_info("美股", "CLOSED", "休市", "距开盘",
-                            _next_us_weekday(et, 9, 30), et)
+                            _next_us_weekday(et, 9, 30, hol), et)
         t = et.hour * 60 + et.minute + et.second / 60
         if t < 4 * 60:
             return _mk_info("美股", "CLOSED", "已收盘", "距开盘",
-                            _next_us_weekday(et, 9, 30), et)
+                            _next_us_weekday(et, 9, 30, hol), et)
         if t < 9 * 60 + 30:
             return _mk_info("美股", "PRE", "盘前", "距开盘",
                             et.replace(hour=9, minute=30, second=0, microsecond=0), et)
@@ -1066,17 +1131,18 @@ def market_info(symbol: str, now: dt.datetime) -> dict:
             return _mk_info("美股", "AH", "盘后", "距收盘",
                             et.replace(hour=20, minute=0, second=0, microsecond=0), et)
         return _mk_info("美股", "CLOSED", "已收盘", "距开盘",
-                        _next_us_weekday(et, 9, 30), et)
+                        _next_us_weekday(et, 9, 30, hol), et)
 
     if s.startswith("hk"):
+        hol = holidays.get("HK", set())
         wd = now.weekday()
-        if wd >= 5:
+        if wd >= 5 or now.date() in hol:
             return _mk_info("港股", "CLOSED", "休市", "距开盘",
-                            _next_weekday(now, 9, 30), now)
+                            _next_weekday(now, 9, 30, hol), now)
         t = now.hour * 60 + now.minute + now.second / 60
         if t < 9 * 60:
             return _mk_info("港股", "CLOSED", "未开盘", "距开盘",
-                            _next_weekday(now, 9, 30), now)
+                            _next_weekday(now, 9, 30, hol), now)
         if t < 9 * 60 + 30:
             return _mk_info("港股", "PRE", "盘前", "距开盘",
                             now.replace(hour=9, minute=30, second=0, microsecond=0), now)
@@ -1093,17 +1159,18 @@ def market_info(symbol: str, now: dt.datetime) -> dict:
             return _mk_info("港股", "AH", "盘后", "距收盘",
                             now.replace(hour=17, minute=0, second=0, microsecond=0), now)
         return _mk_info("港股", "CLOSED", "已收盘", "距开盘",
-                        _next_weekday(now, 9, 30), now)
+                        _next_weekday(now, 9, 30, hol), now)
 
     # A 股（sh / sz / bj；默认）
+    hol = holidays.get("A", set())
     wd = now.weekday()
-    if wd >= 5:
+    if wd >= 5 or now.date() in hol:
         return _mk_info("A股", "CLOSED", "休市", "距开盘",
-                        _next_weekday(now, 9, 30), now)
+                        _next_weekday(now, 9, 30, hol), now)
     t = now.hour * 60 + now.minute + now.second / 60
     if t < 9 * 60 + 15:
         return _mk_info("A股", "CLOSED", "未开盘", "距开盘",
-                        _next_weekday(now, 9, 30), now)
+                        _next_weekday(now, 9, 30, hol), now)
     if t < 9 * 60 + 30:
         return _mk_info("A股", "PRE", "盘前", "距开盘",
                         now.replace(hour=9, minute=30, second=0, microsecond=0), now)
@@ -1117,7 +1184,7 @@ def market_info(symbol: str, now: dt.datetime) -> dict:
         return _mk_info("A股", "LIVE", "午盘", "距收盘",
                         now.replace(hour=15, minute=0, second=0, microsecond=0), now)
     return _mk_info("A股", "CLOSED", "已收盘", "距开盘",
-                    _next_weekday(now, 9, 30), now)
+                    _next_weekday(now, 9, 30, hol), now)
 
 
 def market_state(symbol: str, now: dt.datetime) -> tuple[str, str]:
@@ -1133,6 +1200,7 @@ class QuoteWidget:
         self.debug = debug
         self.root = root
         _st = load_settings()
+        ensure_holidays_file()
         XMAS = _st.get("skin") == "xmas"
         self.snow = bool(_st.get("snow", False))
         apply_theme(False)                # 应用（可能开启的）圣诞皮肤配色
@@ -1474,6 +1542,8 @@ class QuoteWidget:
         m.add_command(label="把当前股票移出自选", command=self._remove_current)
         m.add_command(label=f"编辑 watchlist.json（共 {len(self.watch)} 只）",
                       command=self._edit_watchfile)
+        m.add_command(label="编辑 holidays.json（休市表）",
+                      command=self._edit_holidaysfile)
         m.add_command(label="重新加载自选", command=self._reload_watch)
         m.add_separator()
         tr = tk.Menu(m, tearoff=0, bg=PANEL, fg=TEXT,
@@ -1652,6 +1722,14 @@ class QuoteWidget:
             os.startfile(str(_cfg_file()))
         except Exception as exc:
             print(f"[widget] 打开 watchlist.json 失败: {exc}", file=sys.stderr)
+
+    def _edit_holidaysfile(self):
+        """用系统默认程序打开 holidays.json（休市表）。"""
+        try:
+            ensure_holidays_file()
+            os.startfile(str(_holidays_file()))
+        except Exception as exc:
+            print(f"[widget] 打开 holidays.json 失败: {exc}", file=sys.stderr)
 
     def _reload_watch(self):
         """从磁盘重新读取自选（外部改完文件后不用重启）。"""
@@ -2151,12 +2229,13 @@ class QuoteWidget:
                  ("最高", fmt_price(info.get("high"), dec)),
                  ("最低", fmt_price(info.get("low"), dec))]
         now = dt.datetime.now()
-        mk = market_info(self.symbol, now)
+        holidays = load_holidays()
+        mk = market_info(self.symbol, now, holidays)
         st = mk["state"]
         stc_rgb = {"LIVE": C_UP, "PRE": MUTED, "AH": MUTED, "BREAK": MUTED}.get(st, DIM)
         if XMAS and st == "BREAK":
             stc_rgb = (236, 198, 118) if not LIGHT else (170, 128, 56)   # 圣诞：BREAK 暖金小灯点
-        watch_states = {sym: market_info(sym, now)["state"] for sym, _ in self.watch}
+        watch_states = {sym: market_info(sym, now, holidays)["state"] for sym, _ in self.watch}
 
         minute, prec = ([], None)
         kline = []
