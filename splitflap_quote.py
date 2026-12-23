@@ -361,6 +361,7 @@ def fetch_quote(symbol: str) -> dict | None:
             "pct": _f(p[32]), "high": _f(p[33]), "low": _f(p[34]),
             "amount": _f(p[37]), "turnover": _f(p[38]),
             "time": p[30], "trade": _f(p[6]),
+            "volume_ratio": (_f(p[49]) if len(p) > 49 and symbol.lower().startswith(("sh", "sz", "bj")) else None),
             "decimals": max(_raw_decimals(p[3], p[4], p[5], p[33], p[34]),
                             symbol_decimals(symbol)),
         }
@@ -395,6 +396,7 @@ def fetch_quotes(symbols: list[str]) -> dict:
             "pct": _f(p[32]), "high": _f(p[33]), "low": _f(p[34]),
             "amount": _f(p[37]), "turnover": _f(p[38]),
             "time": p[30], "trade": _f(p[6]),
+            "volume_ratio": (_f(p[49]) if len(p) > 49 and key.lower().startswith(("sh", "sz", "bj")) else None),
             "decimals": max(_raw_decimals(p[3], p[4], p[5], p[33], p[34]),
                             symbol_decimals(key)),
         }
@@ -2185,6 +2187,9 @@ class QuoteWidget:
             foot += f" · 成交额 {amt / 10000:.2f}亿" if amt > 10000 else f" · 成交额 {amt:.0f}万"
         if to:
             foot += f" · 换手 {to:.2f}%"
+        vr = info.get("volume_ratio")
+        if isinstance(vr, (int, float)):
+            foot += f" · 量比 {vr:.2f}"
         foot += " · 不构成投资建议"
 
         return {
@@ -2589,12 +2594,11 @@ def _render(state: dict, scale: float) -> Image.Image:
         d.ellipse(((dot_x - dot_r) * SS, (ny - dot_r) * SS, (dot_x + dot_r) * SS, (ny + dot_r) * SS),
                   fill=stc)                                   # 点在右，整体横向居中
 
-    # 所属市场 + 交易时段 + 距开盘/收盘倒计时（状态胶囊下方的小字）
-    mk_line = " · ".join(x for x in (state.get("market"), state.get("session")) if x)
-    if state.get("countdown"):
-        mk_line += f" · {state.get('countdown_label', '')} {state['countdown']}"
+    # 所属市场 + 交易时段 + 倒计时（放在状态胶囊左侧，同一行）
+    mk_line = " · ".join(x for x in (state.get("market"), state.get("session"),
+                                      state.get("countdown")) if x)
     if mk_line:
-        put(d, (right, ny + 22), mk_line, font_cjk(7), C_TEXT3, "rm")
+        put(d, (cap_x - 9, ny), mk_line, font_cjk(7.5), C_TEXT3, "rm")
 
     # 圣诞限定：票根式装饰（左上短 L 角标 + 右上小圣诞树 + 角落雪点）；不遮价格 / 涨跌 / 标签
     if XMAS:
