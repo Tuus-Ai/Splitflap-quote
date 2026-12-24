@@ -1,11 +1,15 @@
 <p align="center">
-  <img src="assets/hero.png" width="880" alt="Splitflap-quote：把行情钉在桌面角落，价格像机场登机牌一样翻">
+  <img src="assets/hero.png" width="880" alt="Splitflap-quote: a split-flap price display pinned to the corner of a Windows desktop">
 </p>
 
 <h1 align="center">Splitflap-quote</h1>
 
 <p align="center">
-  <em>把行情钉在 Windows 桌面角落的小窗。</em>
+  <em>A small Windows desktop widget that pins quotes to the corner of your screen.</em>
+</p>
+
+<p align="center">
+  <a href="README.zh-CN.md">简体中文</a> | <b>English</b>
 </p>
 
 <p align="center">
@@ -21,303 +25,303 @@
     <img src="https://img.shields.io/badge/Website-Splitflap--quote-2F855A?style=flat-square&logo=githubpages&logoColor=white" alt="Website">
   </a>
   <a href="https://www.xiaohongshu.com/search_result?keyword=Tuus" target="_blank" rel="noopener noreferrer">
-    <img src="https://img.shields.io/badge/%E5%B0%8F%E7%BA%A2%E4%B9%A6-Tuus-FF2442?style=flat-square" alt="小红书 Tuus">
+    <img src="https://img.shields.io/badge/%E5%B0%8F%E7%BA%A2%E4%B9%A6-Tuus-FF2442?style=flat-square" alt="Xiaohongshu Tuus">
   </a>
   <a href="https://dev.to/tuusai/i-built-a-split-flap-stock-ticker-that-lives-in-the-corner-of-my-windows-desktop-1da" target="_blank" rel="noopener noreferrer">
     <img src="https://img.shields.io/badge/DEV.to-Article-0A0A0A?style=flat-square&logo=devdotto&logoColor=white" alt="DEV.to article">
   </a>
 </p>
 
-> **本工具只展示行情，不提供任何投资建议。** 数据来自公开接口，可能有延迟，请以交易所和券商的正式数据为准。
+> **This tool only displays market data and does not provide any investment advice.** Data comes from public endpoints and may be delayed; use exchange or broker data for official prices.
 
-> **v2.0 全面更新**
+> **v2.0 update**
 >
-> **新增：圣诞限定皮肤**（右键菜单 → 皮肤 → 圣诞限定 / 默认）—— 松绿 + 暖金 + 奶油白配色，**不改红涨绿跌**；搜索框上方松枝 + 暖金细带、右上小圣诞树、左上角裸眼 3D 圣诞帽、`LIVE` 小鹿头 + 鹿角、`BREAK` 暖金小灯点、松绿 / 暖金票根选中态、翻牌金线与渐变、图表暖金点缀；迷你胶囊和托盘同步；雪花飘落**默认关**。详见 [圣诞限定皮肤（可选）](#圣诞限定皮肤可选)。
+> **New: Christmas skin** (right-click → Skin → Christmas / Default) — pine green + warm gold + cream palette, **up/down colors unchanged**; a small Christmas tree in the top-right corner, a bare-eye 3D Santa hat on the top-left, a **reindeer head** with antlers as the `LIVE` dot, a warm gold lamp dot for `BREAK`, a stub-style selected state, gold lines and gradients on the flap cells, warm gold accents in the chart; the mini capsule and the tray icon follow; snowfall is **off by default**. See [Christmas skin (optional)](#christmas-skin-optional).
 >
-> **趋势叠加最终形态**（右键菜单 → 趋势叠加，三个开关）—— `显示趋势信号`（filter 虚线 + BUY / SELL，按周期自动切默认档：日K 12/2.0 · 周K 16/2.5 · 月K 12/1.8，标签防挤）；`趋势丝带`（默认关，开启时**自动隐藏 MA5/20/60，改用 ALMA32**，周K / 月K 数据够时再叠 ALMA128，图例同步切换）。详见 [趋势叠加（趋势信号）](#趋势叠加趋势信号)。
+> **Trend overlay, final form** (right-click → Trend overlay, three switches) — `Show trend signal` (filter line + BUY / SELL, with per-period defaults: daily 12/2.0, weekly 16/2.5, monthly 12/1.8, and label anti-collision); `Trend ribbon` (off by default; when enabled it **hides MA 5/20/60 and uses ALMA32 instead**, adding ALMA128 on weekly / monthly charts when there is enough data, with the legend switching accordingly). See [Trend overlay (trend signal)](#trend-overlay-trend-signal).
 >
-> **v1.27 起延续的重点**：自选每行 **实时价格 / 涨跌额 / 涨跌幅%**（15s 刷新）；主卡片涨跌幅下方、迷你胶囊、托盘悬浮都显示**涨跌额**；分时图 **VWAP 均价线**；自选配置固定存 `%LOCALAPPDATA%\Splitflap-quote\watchlist.json`（关机 / 更新不丢，旧位置自动迁移）；修复首次双击打开时白框一闪；所有价格显示统一按品种小数位格式化（ETF 3 位 / 指数 2 位 / A 股 2 位 / 港股 3 位）。
+> **Carried over since v1.27**: every watchlist row shows **live price / change / change %** (15s refresh); the change amount appears under the percentage on the main card, in the mini capsule and in the tray tooltip; the intraday chart has a **VWAP average price line**; the watchlist is stored at `%LOCALAPPDATA%\Splitflap-quote\watchlist.json` (survives shutdown and updates, older locations migrate automatically); the white flash on first double-click is fixed; all price displays use one decimal rule per instrument (ETF 3 digits, indices 2, A-share 2, HK 3).
 
 ---
 
-## 快速开始
+## Quick start
 
-[**前往 Releases 下载最新版**](https://github.com/Tuus-Ai/Splitflap-quote/releases/latest) → 下载附件 `Splitflap-quoteV2.0.exe`（约 31 MB），双击运行。不需要装 Python。
+[**Download the latest release**](https://github.com/Tuus-Ai/Splitflap-quote/releases/latest) → grab `Splitflap-quoteV2.0.exe` (about 31 MB) and double-click it. No Python needed.
 
-系统要求：**Windows 10 / 11**（64 位）。
+Requirements: **Windows 10 / 11** (64-bit).
 
-> **首次运行会弹 SmartScreen「未知发布者」** —— exe 未做代码签名（个人项目），点 **更多信息 → 仍要运行** 即可。
+> **The first launch shows a SmartScreen "unknown publisher" warning** — the exe is not code-signed (personal project), choose **More info → Run anyway**.
 
 ---
 
-## 登机牌式翻牌价格
+## Split-flap price display
 
 <p align="center">
-  <img src="assets/hero.png" width="880" alt="价格不是普通数字，是一格一格翻的翻页牌：每个数字占一格，中间一道横缝，像机场的登机牌">
+  <img src="assets/hero.png" width="880" alt="The price is not plain digits but split-flap cells: one digit per cell with a seam in the middle, like an airport boarding pass">
 </p>
 
-价格不是普通数字，是一格一格翻的翻页牌（split-flap）—— 每个数字占一格，中间一道横缝，像机场的登机牌。
+The price is not plain digits, it is a split-flap board — one digit per cell with a horizontal seam, like an airport boarding pass.
 
-红涨绿跌。小数位用弱一档的同色系区分，一眼看出价格精度到哪一位。
+Red up, green down. Decimal digits use a weaker tone of the same color, so you can see at a glance where the precision ends.
 
-所有价格显示都走同一个小数位规则（**ETF 3 位、指数 2 位、A 股 2 位、港股 3 位**；优先按行情接口返回的原始小数位，缺失时按品种兜底）：主价格、昨收 / 今开 / 最高 / 最低、分时均价与右上角「均」、底部 `max` / `min`、十字线悬浮气泡、自选列表的现价和涨跌额都保持同一精度；涨跌幅固定 2 位百分比。
+Every price display follows one decimal rule (**ETF 3 digits, indices 2, A-share 2, HK 3**; the raw decimals from the quote endpoint take priority, with a per-instrument fallback): main price, previous close / open / high / low, the intraday average price and the `avg` label in the top-right corner, the `max` / `min` line at the bottom, the crosshair tooltip, and the price and change in the watchlist all keep the same precision. Percentages stay at 2 digits.
 
-价格单位自动标注：指数 `POINT`、A股 `CNY`、港股 `HKD`、美股 `USD`。
+Price units are labelled automatically: `POINT` for indices, `CNY` for A-shares, `HKD` for Hong Kong stocks, `USD` for US stocks.
 
 ---
 
-## 完整卡片
+## The full card
 
 <p align="center">
-  <img src="assets/card-dark.png" width="420" alt="展开态完整卡片：顶栏搜索、名称代码、翻牌价格、涨跌幅、昨收今开最高最低、周期切换、分时图、自选列表">
+  <img src="assets/card-dark.png" width="420" alt="Expanded card: search bar, name and code, split-flap price, percentage and change, previous close / open / high / low, period switch, intraday chart, watchlist">
 </p>
 
-一个窗口看完一只标的：名称、代码、状态（`LIVE` / `BREAK` / `CLOSED` / `PRE` / `AH`）、所属市场与交易时段、距开盘/收盘倒计时、翻牌价格、涨跌幅 + 涨跌额、昨收 / 今开 / 最高 / 最低、周期切换、走势图、自选列表。
+One window covers one symbol: name, code, status (`LIVE` / `BREAK` / `CLOSED` / `PRE` / `AH`), the market and trading session it belongs to, a countdown to the next open or close, the split-flap price, percentage plus change amount, previous close / open / high / low, period switch, chart and watchlist.
 
-### 亮色主题
+### Light theme
 
 <p align="center">
-  <img src="assets/card-light.png" width="420" alt="亮色主题：右键菜单一键切换，自选、搜索、托盘都跟着走">
+  <img src="assets/card-light.png" width="420" alt="Light theme: switch from the right-click menu; watchlist, search and tray follow">
 </p>
 
-右键菜单切换亮 / 暗。深色护眼，浅色投屏。
+Switch between light and dark from the right-click menu. Dark for night, light for a projector.
 
 ---
 
-## 搜索换股
+## Search
 
 <p align="center">
-  <img src="assets/search.png" width="420" alt="顶栏输入框敲「平安」就出平安银行，敲「600519」也行；下拉候选名称靠左、代码靠右">
+  <img src="assets/search.png" width="420" alt="Type in the top bar to search: names or codes both work; suggestions show the name on the left and the code on the right">
 </p>
 
-双击顶栏搜索框进入输入。名称和代码都认 —— `平安` / `601933` / `sz000001` 都能敲。
+Double-click the top bar to type. Names and codes both work — `平安`, `601933` and `sz000001` all resolve.
 
-边敲边出候选，名称靠左、代码靠右。**↑ / ↓** 选，**回车** 切换，**Esc** 收起。提交后输入框自动清空，接着输下一只。
+Suggestions appear while you type, name on the left and code on the right. **↑ / ↓** to pick, **Enter** to switch, **Esc** to dismiss. The input clears after you submit, ready for the next symbol.
 
 ---
 
-## 五种周期 + 均线
+## Five periods + moving averages
 
 <p align="center">
-  <img src="assets/periods.png" width="880" alt="左：分时图；右：日K 叠加 MA 5/20/60 三条均线（蓝 / 橘黄 / 紫）">
+  <img src="assets/periods.png" width="880" alt="Left: intraday chart; right: daily chart with MA 5/20/60 (blue / orange / purple)">
 </p>
 
-分时 / 5日 / 日K / 周K / 月K。分时图带 **VWAP 均价线**；日K 及以上叠加 **MA 5 / 20 / 60** 三条均线（蓝 / 橘黄 / 紫），左上角有图例；还能在右键菜单里打开 **趋势叠加**（趋势线 + BUY / SELL，见下方）。
+Intraday / 5-day / daily / weekly / monthly. The intraday chart has a **VWAP average price line**; daily and above add **MA 5 / 20 / 60** (blue / orange / purple) with a legend in the top-left corner. The right-click menu also opens the **trend overlay** (trend line + BUY / SELL, see below).
 
-**滚轮缩放 K 线根数**，20 ~ 300 根。切到哪个周期，下次打开还停在哪儿。
+**Scroll to zoom the number of bars**, 20 ~ 300. The period you switch to is remembered for the next launch.
 
 ---
 
-## 趋势叠加（趋势信号）
+## Trend overlay (trend signal)
 
-v2.0 定型的重点功能：在日K / 周K / 月K 图上叠加一条自适应滤波趋势线，并在趋势翻转的位置标出 **BUY / SELL**。参考 TradingView 脚本 Trend SS (TSS) 的核心逻辑做精简实现，**只在本地计算、不发网络请求**。
+The headline feature of v2.0: an adaptive filter line drawn on the daily / weekly / monthly chart, with **BUY / SELL** marked where the trend flips. It is a simplified local implementation of the core idea behind the TradingView **Trend SS** script, computed **entirely on your machine with no network requests**.
 
-**入口**：右键菜单 → **趋势叠加**，三个开关；**默认只开「显示趋势信号」**，趋势丝带默认关（ALMA 默认勾选，但只在丝带开启时生效）；只在日K / 周K / 月K 生效（分时 / 5日不显示，避免闪烁）。
+**Entry**: right-click → **Trend overlay**, three switches. By default only `Show trend signal` is on; the trend ribbon is off (ALMA is checked but only applies when the ribbon is on). It only applies to daily / weekly / monthly charts (intraday and 5-day are excluded to avoid flicker).
 
-- **显示趋势信号**（默认开）—— 自适应滤波趋势线（filter，**低饱和青 / 灰虚线**，跟 MA 实线区分）+ 翻转时的 **BUY / SELL** 小标签（BUY 绿、在 K 线下方；SELL 红、在上方）。标签按趋势幅度自动留 6~8px 间距，贴顶时 SELL 挪到前一根 K 线正上方。
-- **趋势丝带**（默认关）—— 14 条不同周期的 ALMA（8 ~ 56）取上下包络，做成**分时图那样的「上沿线 + 向下渐变面积」**：上涨段**紫蓝** / 下跌段**绿**，画在蜡烛后面。**开启时自动隐藏 MA 5/20/60，改用 ALMA 均线替代**（见下），图里永远只有一套均线 + 一条趋势带。
-- **ALMA 均线（丝带开启时替代 MA）**（默认勾选）—— 丝带开时：关掉 MA5/20/60，画 **ALMA Medium (32/0.8/5)** 一条（暖金 / 深金），周K / 月K 数据足够时再叠 **ALMA Long (128)**（冰蓝灰，数据不足就不画，避免半截线）；左上角图例同步从 `MA5 MA20 MA60` 换成 `ALMA32` / `ALMA128`。关掉丝带后自动恢复 MA、隐藏 ALMA；取消勾选则丝带模式下不画 ALMA。
+- **Show trend signal** (on by default) — an adaptive filter line (**low-saturation cyan / grey dashed**, distinct from the solid MA lines) plus small **BUY / SELL** tags at flips (BUY green below the bar, SELL red above it). Tags keep 6~8px of spacing based on the trend amplitude, and a SELL near the top moves above the previous bar.
+- **Trend ribbon** (off by default) — 14 ALMA lengths (8 ~ 56) sampled into an upper and lower envelope, rendered like the intraday chart's "top line + downward gradient area": **purple-blue** while rising, **green** while falling, drawn behind the candles. When enabled it **hides MA 5/20/60 and replaces them with ALMA lines** (see below), so the chart never shows two sets of averages at once.
+- **ALMA moving averages (replace MA when the ribbon is on)** (checked by default) — with the ribbon on: MA5/20/60 are hidden and **ALMA Medium (32/0.8/5)** is drawn instead (warm gold); with enough weekly or monthly data **ALMA Long (128)** is added (ice blue grey, skipped when there is not enough data so no half line is drawn); the top-left legend switches from `MA5 MA20 MA60` to `ALMA32` / `ALMA128`. Turning the ribbon off restores MA and hides ALMA; unchecking it means no ALMA is drawn in ribbon mode.
 
-**按周期自动切默认档**：同一套趋势信号，日K / 周K / 月K 默认用不同的触发参数（平滑长度 / 幅度倍数），按各自周期校准——日K 降敏、周K 过滤小波动、月K 兼顾 3–5 年月K图的早期可用性；`compute_trend()` 按当前周期自动读取 `TREND_PARAMS`，无需手动设置：
+**Per-period defaults**: the same trend signal uses different trigger parameters per timeframe (smoothing length / amplitude multiplier), calibrated for each period — daily is de-sensitized, weekly filters small moves, monthly keeps early bars usable on a 3–5 year chart. `compute_trend()` reads `TREND_PARAMS` for the current period automatically, so there is nothing to configure:
 
-| 周期 | 平滑长度 | 幅度倍数 | 默认档说明 |
+| Period | Smoothing length | Amplitude multiplier | Notes |
 |---|---:|---:|---|
-| 日K | 12 | 2.0 | 沿用日K降敏档，翻转次数明显减少 |
-| 周K | 16 | 2.5 | 比日K更钝，过滤周线级别小波动 |
-| 月K | 12 | 1.8 | 窗口缩短到 12，3–5 年月K图前 11 根后就能出信号；240 根月线约 18 次信号（平均约 13 个月一次） |
+| Daily | 12 | 2.0 | The de-sensitized daily preset, noticeably fewer flips |
+| Weekly | 16 | 2.5 | Blunter than daily, filters weekly-scale noise |
+| Monthly | 12 | 1.8 | Window shortened to 12 so a 3–5 year monthly chart produces signals after the first 11 bars; about 18 signals per 240 monthly bars (roughly every 13 months) |
 
-同时如果两个 BUY / SELL 标签水平距离太近，后一个会自动跳过，不会糊成一串小贴纸；标签还会避开左上角 **MA / ALMA 图例区**：重叠时直接下移到图例下方（不再排在图例同一行，避免看起来像图例多了一项）。BUY / SELL 标签两套主题统一成「同色系底 + 同色字」：浅色主题**浅底深字**、深色主题**深底亮字**，两边对比度一致。
+If two BUY / SELL tags are too close horizontally, the later one is skipped instead of turning into a strip of stickers. Tags also avoid the **MA / ALMA legend area** in the top-left: on overlap they move down below the legend (not onto the same row, which would look like an extra legend entry). Both themes use the same "tinted background + tinted text" scheme for BUY / SELL: **light background with dark text** in the light theme, **dark background with bright text** in the dark theme, so contrast stays consistent.
 
-**简单原理**：
+**How it works, briefly**:
 
-1. 先算价格波动幅度（相邻收盘涨跌的绝对值）的 ALMA 平滑，得到一段「自适应幅度」；
-2. filter 线只在收盘价偏离超过该幅度时才跟着走，否则保持不动 —— 小波动被过滤掉，大波动才确认方向；
-3. 过滤后的线往上走记为上升趋势、往下走记为下降趋势；方向由降转升时标 **BUY**，由升转降时标 **SELL**；
-4. 信号按「收盘确认」：最后一根未收盘 K 线不画信号，避免盘中闪烁；数据不足时自动不显示。
+1. Smooth the absolute close-to-close movement with ALMA to get an "adaptive amplitude";
+2. the filter line only follows the close when it moves more than that amplitude, and holds otherwise — small moves are filtered out, large moves confirm a direction;
+3. the filtered line moving up means an uptrend, moving down means a downtrend; a flip from down to up marks **BUY**, up to down marks **SELL**;
+4. signals are confirmed on the close: the last, still-forming bar does not print a signal, which avoids intraday flicker; nothing is shown when there is not enough data.
 
-开关切换后立即重绘；只在数据更新时重算（有缓存，不卡界面）。
+Switches redraw immediately; the computation only reruns when the data changes (cached, so the UI never stutters).
 
-> 趋势信号仅为基于价格变化与 ALMA 平滑的指标演示，不构成任何投资建议。
+> The trend signal is an indicator demo based on price movement and ALMA smoothing. It is not investment advice.
 
 ---
 
-## 十字线
+## Crosshair
 
 <p align="center">
-  <img src="assets/crosshair.png" width="420" alt="鼠标划过图表出十字线 + 气泡，显示那一刻的时间和价格">
+  <img src="assets/crosshair.png" width="420" alt="Hovering the chart shows a crosshair and a bubble with the time and price at that moment">
 </p>
 
-鼠标划过图表，十字线跟着走，气泡给出那一刻的时间和价格。从开盘到收盘都有。
+Hover the chart and the crosshair follows, with a bubble giving the time and price at that moment. Works from the open to the close.
 
-底部常驻当天最高 / 最低，振幅不用算。
+The day's high and low stay at the bottom, so you do not have to compute the range yourself.
 
-**分时图带一条均价线（VWAP）**：按成交量加权，浅色 `#4A6FA5` / 深色 `#6B9BD2`，比主行情线细一档、透明度略低（退到辅助位置）。右上角标注当前均价，颜色跟均线一致（跟 K 线 MA 图例一个套路）。
-
----
-
-## 自选
-
-卡片底部显示 3 行自选，内部最多存 **20 只**。每行显示名称 + 代码 + **当前价格** + **实时涨跌额 / 点数** + **涨跌幅（相对昨收）**，涨红跌绿，跟主行情一样。
-
-- **滚轮**在自选区翻页；也可以 **↑ / ↓** 翻
-- 右上角显示 `1-3/10` 这样的位置：当前显示第几到第几 / 共几只
-- 单击自选行 → 切成当前标的
-- 右键 → 把当前标的加入/移出自选
-- 已满 20 只时会提示；新增的追加在末尾（不挤掉前面的），并自动滚到它
-- 右键菜单 **「编辑 watchlist.json」** 用系统编辑器打开配置文件；改完点 **「重新加载自选」** 不用重启（**建议改前先关掉小窗**，或改完重新加载，避免文件被占用）
-- 在搜索框里搜到的标的，如果已在自选里 → 会自动滚到它并提示「已在自选」
+**The intraday chart carries one average price line (VWAP)**: volume weighted, `#4A6FA5` in light theme / `#6B9BD2` in dark theme, one step thinner than the main price line and slightly more transparent (an auxiliary role). The current average price is labelled in the top-right corner in the same color as the moving averages.
 
 ---
 
-## 贴边收成迷你登机牌
+## Watchlist
+
+The bottom of the card shows 3 watchlist rows, and stores up to **20 symbols** internally. Each row shows name + code + **current price** + **live change / points** + **change percentage** (relative to the previous close), red up and green down, just like the main chart.
+
+- **Scroll** to page through the watchlist, or use **↑ / ↓**
+- The top-right shows a position marker such as `1-3/10`: which rows are visible out of how many
+- Click a row → switch to that symbol
+- Right-click → add the current symbol to / remove it from the watchlist
+- At 20 symbols you get a notice; new ones are appended (existing ones are not pushed out) and the list scrolls to it
+- The right-click menu item **"Edit watchlist.json"** opens the config file in the system editor; after editing, choose **"Reload watchlist"** and no restart is needed (**close the widget before editing**, or reload afterwards, so the file is not locked)
+- A symbol found through search that is already in the watchlist → the list scrolls to it and shows "already in watchlist"
+
+---
+
+## Snap to the top edge as a mini ticket
 
 <p align="center">
-  <img src="assets/capsule.png" width="880" alt="拖到屏幕上边松手，收成一块迷你登机牌，与展开版同宽，只是下面收起来">
+  <img src="assets/capsule.png" width="880" alt="Drag to the top edge of the screen and release: it shrinks into a mini boarding pass, same width as the expanded card">
 </p>
 
-拖到**屏幕上边**松手 → 收成一块迷你登机牌。它是展开版的顶部裁切（同一套渲染），所以字体、字重、格宽、数字位数、货币标签位置**完全一致**；宽度也相同，吸附时只有高度变化，视觉不跳变。
+Drag to the **top edge of the screen** and release → it shrinks into a mini boarding pass. It is a crop of the top of the expanded card (the same render), so the font, weight, cell width, digit count and currency label are **exactly identical**; the width is the same too, so only the height changes when it snaps and the visuals do not jump.
 
-沿顶边可横向拖动，点一下展开回完整卡片。
+Drag along the top edge to slide it; click it to expand back to the full card.
 
-**左右边不吸附** —— 窗口停在松手的位置。
+**The left and right edges do not snap** — the window stays where you released it.
 
 ---
 
-## 系统托盘
+## System tray
 
 <p align="center">
-  <img src="assets/tray.png" width="820" alt="拖到屏幕下边或点击窗口外 → 最小化到托盘，只留一个图标，悬浮显示名称 + 价格 + 涨跌额 + 涨跌幅">
+  <img src="assets/tray.png" width="820" alt="Drag to the bottom edge or click outside the window: it minimizes to the tray, leaving only an icon whose tooltip shows name, price, change and percentage">
 </p>
 
-往下拖，或**点击窗口其他位置** → 最小化到托盘。只留一个图标，悬浮显示「名称 价格 涨跌额 涨跌幅」。
+Drag down, or **click anywhere outside the window** → it minimizes to the system tray. Only an icon is left, and hovering shows "name price change percentage".
 
-**怎么找回窗口**：**左键单击**托盘图标 → 恢复显示（双击也行）；**右键** → 菜单（恢复显示 / 退出）。也可以用 `--symbol` 再启动一次，单实例会把它唤回前台。
-
----
-
-## 圣诞限定皮肤（可选）
-
-右键菜单 → **皮肤** → **圣诞限定**（另一个选项是「默认」）。只换配色 token 和几个装饰点，**红涨绿跌、趋势信号、BUY/SELL、自选三列都不变**：
-
-- **票根结构**：去掉贯穿顶边 / 左边的长线，左上角改成一枚 24px **短 L 形角标**（暖金 / 松绿低透明度）；展开态左右边缘中部各一个半圆**票根缺口**（r=5px，透明色键镂空，不碰翻牌格与自选）；自选区上方用**淡虚线 + 小圆孔**做撕线分隔。
-- **顶部标识**：右上角一颗**小圣诞树线稿**；名称代码旁一颗小雪花；四角淡雪 + 边缘极淡小点。
-- **深色主题**：卡片底深松绿灰；翻牌格**深松绿灰 + 底部极淡松绿渐变 + 上/下沿暖金线**（数字颜色不动）；卡片细暖金边；当前周期选中项**松绿底 + 暖金字**；自选当前行松绿底 + 左侧松绿竖线（票根标记）。
-- **浅色主题**：卡片底**奶油白**；翻牌格**暖米白 + 浅金描边 + 底部奶油渐变**；选中项松绿底 + 奶油白字；自选当前行浅松绿底 + 左侧暖金竖线；自选行红绿数字加深约 7%，BUY/SELL 标签文字也更深。
-- **状态点**：`LIVE` 的点在圣诞皮肤下换成**小鹿头 + 鹿角**（暖金 / 松绿）；`BREAK` 变暖金小灯点；`CLOSED / PRE / AH` 仍保持灰。
-- **图表**：分时下跌面积偏松绿、均价线改**淡暖金**、零轴虚线与十字线带一点暖金；趋势、MA、BUY/SELL 语义不变。
-- **胶囊 / 托盘**：迷你胶囊保持紧凑（不加缺口、不加左侧长线），只带上边线、翻牌金线、圣诞树、状态点；托盘图标头像右上角叠同一棵小圣诞树。
-- **左上角「裸眼 3D」**：展开卡片和迷你胶囊的左上角各有一顶**歪戴的圣诞帽**（红帽身 + 白绒边 + 白绒球），画在圆角遮罩之后，越过圆角边框（胶囊里缩小一档，不压名称）。
-- **雪花飘落**：子菜单单独开关，**默认关**；开启后 16 片只落在左右边缘带（不进价格 / 图表中心），4 颗稍亮 + 12 颗极淡，极慢漂移；最小化到托盘 / 切回默认皮肤自动停。
-- 皮肤 / 雪花记在 `%LOCALAPPDATA%\Splitflap-quote\settings.json`，切回「默认」一键还原。
+**How to get the window back**: **left-click** the tray icon → restore (double-click works too); **right-click** → menu (restore / quit). You can also launch the exe again with `--symbol`: the single instance brings the existing window back to the front.
 
 ---
 
-## 交互一览
+## Christmas skin (optional)
 
-| 状态 | 操作 | 行为 |
+Right-click → **Skin** → **Christmas** (the other option is "Default"). Only the color tokens and a few decorations change; **up/down colors, trend signals, BUY / SELL and the three watchlist columns stay the same**:
+
+- **Ticket stub structure**: the long lines across the top and left edges are gone, replaced by a 24px **short L-shaped corner mark** (warm gold / pine green at low opacity); in expanded mode a semicircular **stub notch** sits at the middle of each side edge (r=5px, cut out with the transparency color key, clear of the flap cells and the watchlist); above the watchlist a **faint dashed line with small holes** acts as a tear line.
+- **Top markers**: a small **Christmas tree line drawing** in the top-right corner; a small snowflake next to the name and code; faint snow in the four corners plus very faint dots along the edges.
+- **Dark theme**: deep pine-green-grey card background; flap cells in **deep pine green with a very faint pine gradient and warm gold top/bottom lines** (digit colors unchanged); a thin warm gold card border; the selected period uses a **pine green background with warm gold text**; the selected watchlist row gets a pine green background and a pine green stub line on the left.
+- **Light theme**: **cream white** card background; flap cells in **warm off-white with a light gold stroke and a cream gradient**; selected items in pine green with cream text; the selected watchlist row uses a light pine background with a warm gold stub line; watchlist red/green numbers are about 7% darker and BUY / SELL tag text is darker too.
+- **Status dot**: in the Christmas skin the `LIVE` dot becomes a **reindeer head with antlers** (warm gold / pine green); `BREAK` becomes a warm gold lamp dot; `CLOSED / PRE / AH` stay grey.
+- **Chart**: the intraday down-area leans pine green, the average price line becomes **light warm gold**, and the zero axis and crosshair pick up some warm gold; trend, MA and BUY / SELL semantics are unchanged.
+- **Capsule / tray**: the mini capsule stays compact (no notch, no left line) and only carries the top line, gold flap lines, the tree and the status dot; the tray icon gets the same small tree on the top-right of the avatar.
+- **Bare-eye 3D Santa hat** in the top-left of both the expanded card and the mini capsule (red hat body, white fur trim, white pom-pom), drawn after the rounded mask so it crosses the corner (scaled down in the capsule so it does not cover the name).
+- **Snowfall**: a separate switch in the submenu, **off by default**; when enabled, 16 flakes land only in the left and right edge bands (never in the price or the middle of the chart), 4 slightly brighter plus 12 very faint, drifting extremely slowly; it stops when minimized to the tray or when switching back to the default skin.
+- The skin and snowfall state are stored in `%LOCALAPPDATA%\Splitflap-quote\settings.json`; switching back to "Default" restores everything in one click.
+
+---
+
+## Interaction overview
+
+| State | Action | Behavior |
 |---|---|---|
-| 展开态 | 点窗口外任意位置 | 最小化到托盘 |
-| | 拖到屏幕上边 | 收成迷你登机牌 |
-| | 拖到屏幕下边 | 最小化到托盘 |
-| 胶囊态 | 点窗口外 | 不处理 |
-| | 单击胶囊 | 展开成完整卡片 |
-| | 沿顶边拖动 | 滑动 |
-| 托盘 | 左键单击 / 双击图标 | 恢复显示 |
-| | 右键 | 菜单（恢复显示 / 退出） |
-| | 再次启动 exe | 单实例唤回已有窗口 |
+| Expanded | Click anywhere outside the window | Minimize to tray |
+| | Drag to the top edge of the screen | Shrink into a mini boarding pass |
+| | Drag to the bottom edge of the screen | Minimize to tray |
+| Capsule | Click outside | Ignored |
+| | Click the capsule | Expand to the full card |
+| | Drag along the top edge | Slide |
+| Tray | Left-click / double-click the icon | Restore |
+| | Right-click | Menu (restore / quit) |
+| | Launch the exe again | The single instance brings the existing window back |
 
-**其他操作**：拖动卡片移动窗口 · 双击搜索框换股 · 单击周期按钮切换 · 滚轮缩放 K 线 · 自选区滚轮 / ↑↓ 翻页 · 单击自选行切换 · 右键菜单（主题 / 自选增删 / 编辑 watchlist.json / 重新加载自选 / 趋势叠加 / 托盘 / 退出）
+**Other actions**: drag the card to move it · double-click the search box to change symbol · click a period to switch · scroll to zoom the number of bars · scroll or **↑↓** to page the watchlist · click a watchlist row to switch · right-click menu (theme / watchlist add-remove / edit watchlist.json / reload watchlist / trend overlay / tray / quit)
 
-**单实例**：重复双击 exe 不会开出多个窗口，第二次启动会把已有窗口唤回前台。
+**Single instance**: double-clicking the exe repeatedly does not open multiple windows; a second launch brings the existing window back to the front.
 
 ---
 
-## 多市场
+## Multi-market
 
-| 市场 | 格式 | 例子 |
+| Market | Format | Example |
 |---|---|---|
-| 上交所 | `sh` + 6 位 | `sh600519`（贵州茅台） |
-| 深交所 | `sz` + 6 位 | `sz000001`（平安银行） |
-| 港股 | `hk` + 5 位 | `hk01810`（小米集团） |
-| 美股 | `us` + 代码 | `usAAPL.OQ` / `usIXIC`（纳斯达克） |
+| Shanghai | `sh` + 6 digits | `sh600519` (Kweichow Moutai) |
+| Shenzhen | `sz` + 6 digits | `sz000001` (Ping An Bank) |
+| Hong Kong | `hk` + 5 digits | `hk01810` (Xiaomi) |
+| US | `us` + ticker | `usAAPL.OQ` / `usIXIC` (Nasdaq) |
 
-个股、ETF、指数都支持。不确定代码时直接搜名称（中文或英文都行），候选列表会给出正确格式。
+Stocks, ETFs and indices all work. If you are unsure of the code, search by name (Chinese or English) and the suggestions show the right format.
 
-### 多市场状态与倒计时
+### Market status and countdown
 
-状态胶囊左侧会显示当前标的所属市场、交易时段和倒计时，例如 `A股 · 早盘 · 03h43m   LIVE`：
+To the left of the status pill you see the market the current symbol belongs to, its trading session and a countdown, for example `A股 · 早盘 · 03h43m   LIVE`:
 
-- **A股**：未开盘 / 盘前 / 早盘 / 午休 / 午盘 / 已收盘 / 休市
-- **港股**：未开盘 / 盘前 / 早盘 / 午休 / 午盘 / 盘后 / 已收盘 / 休市
-- **美股**：盘前 / 盘中 / 盘后 / 已收盘 / 休市（按美东时间 + 夏令时自动换算）
+- **A-share**: not open / pre-open / morning / lunch break / afternoon / closed / holiday
+- **HK**: not open / pre-open / morning / lunch break / afternoon / post-close / closed / holiday
+- **US**: pre-market / trading / after-hours / closed / holiday (computed in US Eastern time, with daylight saving time handled automatically)
 
-状态与倒计时每 15 秒自动校准；跨时段（如午休→午盘、收盘→次日开盘）会自动重绘并刷新行情。**自选列表里非 LIVE 的标的自动淡化**，突出正在交易的品种。
+Status and countdown are recalculated every 15 seconds; crossing a session boundary (lunch break → afternoon, close → next open) redraws and refreshes the quotes automatically. **Symbols in the watchlist that are not LIVE are dimmed**, so the ones that are actually trading stand out.
 
-展开卡片最底部的页脚在「成交额 · 换手」之后显示 **量比**（仅 A 股 / ETF 等腾讯行情提供该字段的品种；港股 / 美股接口没有对应字段时自动隐藏）。
+The footer of the expanded card shows the **volume ratio** after the turnover and turnover-rate values (only for instruments whose endpoint provides it, such as A-shares and ETFs; it is hidden automatically for HK and US).
 
-### 休市日（自动按年抓取）
+### Holidays (fetched automatically per year)
 
-周末自动休市；法定节假日**默认自动维护，不需要手动填写**：
+Weekends are holidays automatically, and statutory holidays are **maintained automatically — nothing to fill in by hand**:
 
-- **A 股**：逐年抓取 timor.tech 的中国法定节假日（只取 `holiday=true` 的工作日，周末本来就不交易）
-- **港股**：抓取香港政府 1823 官方公众假期 JSON（按工作日）
-- **美股**：按 NYSE 规则本地计算（New Year / MLK / Presidents / Good Friday / Memorial / Juneteenth / Independence / Labor / Thanksgiving / Christmas，含周末补休；不联网）
+- **A-share**: yearly fetch of the Chinese public holiday calendar (only working days with `holiday=true`; weekends were closed anyway)
+- **HK**: the official Hong Kong public holiday feed, filtered to working days
+- **US**: computed locally from the NYSE rules (New Year / MLK / Presidents / Good Friday / Memorial / Juneteenth / Independence / Labor / Thanksgiving / Christmas, including the weekend substitutions; no network access)
 
-抓取结果缓存在 `%LOCALAPPDATA%\Splitflap-quote\holidays-cache.json`（当前年 + 下一年；24 小时内不重复请求，后台线程执行、不阻塞启动；断网时沿用旧缓存）。休市日状态显示 `休市`，倒计时会跳过周末和休市日（连续假日也一起跳过）。
+The result is cached in `%LOCALAPPDATA%\Splitflap-quote\holidays-cache.json` (current year + next year; no repeated request within 24 hours, fetched on a background thread so startup is not blocked; the previous cache is kept when offline). On a holiday the status reads `休市`, and the countdown skips weekends and holidays (consecutive holidays are skipped too).
 
-当前只支持**整日休市**；美股不含半日市（early close），交易所临时休市公告也不会自动生效。
+Only **full-day closures** are supported; US early closes and ad-hoc exchange announcements are not applied automatically.
 
 ---
 
-## 数据源
+## Data sources
 
-全部使用**免费公开接口**，不需要 API key、不需要注册。
+Everything uses **free public endpoints**, no API key, no registration.
 
-> 所有接口均为公开免费源，**仅供个人学习与桌面展示**；请勿用于交易决策或高频抓取。
+> All endpoints are free public sources, **for personal learning and desktop display only**; do not use them for trading decisions or high-frequency scraping.
 
-| 数据 | 来源 |
+| Data | Source |
 |---|---|
-| A股 / 港股 / 美股 实时行情 | 腾讯 `qt.gtimg.cn` |
-| A股 / 港股 / 美股 分时、5日分时 | 腾讯 `web.ifzq.gtimg.cn` |
-| A股 / 港股 / 美股 K 线（日/周/月） | 腾讯 `web.ifzq.gtimg.cn`（前复权） |
-| **美股分时 / 5日分时** | 新浪 `stock.finance.sina.com.cn` |
-| 名称 / 代码联想搜索 | 腾讯 `smartbox.gtimg.cn` |
-| A 股法定休市日 | timor.tech `api/holiday/year/{year}` |
-| 港股公众假期 | 香港政府 1823 `www.1823.gov.hk/common/ical/en.json` |
-| 美股休市日 | 本地按 NYSE 规则计算（不联网） |
+| A-share / HK / US realtime quotes | Tencent `qt.gtimg.cn` |
+| A-share / HK / US intraday and 5-day intraday | Tencent `web.ifzq.gtimg.cn` |
+| A-share / HK / US K-line (daily / weekly / monthly) | Tencent `web.ifzq.gtimg.cn` (forward adjusted) |
+| **US intraday / 5-day intraday** | Sina `stock.finance.sina.com.cn` |
+| Name / code search suggestions | Tencent `smartbox.gtimg.cn` |
+| A-share statutory holidays | timor.tech `api/holiday/year/{year}` |
+| HK public holidays | Hong Kong government 1823 `www.1823.gov.hk/common/ical/en.json` |
+| US holidays | Computed locally from the NYSE rules (no network) |
 
-**为什么美股分时用新浪**：腾讯的分钟端点对美股只返回空数据，新浪是唯一有多日分时的免费源。新浪的 1 分钟源对 `.INX` / `.DJI` 返回 2020 年的僵尸数据，所以统一用 5 分钟粒度。
+**Why Sina for US intraday**: Tencent's minute endpoint returns empty data for US symbols, and Sina is the only free source with multi-day intraday data. Sina's 1-minute feed returns stale 2020 data for `.INX` / `.DJI`, so the 5-minute granularity is used throughout.
 
 ---
 
-## 从源码运行
+## Run from source
 
-需要 Windows + Python。**开发和测试环境是 Python 3.13**；代码没用 3.10+ 的专属语法，理论上 3.10+ 都能跑，但没在更低版本上验证过。
+Needs Windows + Python. **Development and testing were done on Python 3.13**; the code uses no 3.10+ specific syntax, so 3.10+ should work in theory, but it was not verified on older versions.
 
-> 官方 exe **未做代码签名**，所以首次运行会弹 SmartScreen。自己从源码打包可以避免这个问题（本地构建的文件不会被标记为「未知发布者」）。
+> The official exe is **not code-signed**, so the first launch triggers SmartScreen. Building from source locally avoids this (a locally built file is not flagged as "unknown publisher").
 
 ```bash
 pip install -r requirements.txt
 python splitflap_quote.py
 
-# 可选参数
-python splitflap_quote.py --symbol sh600519        # 启动时显示的标的
+# optional arguments
+python splitflap_quote.py --symbol sh600519        # symbol shown on launch
 python splitflap_quote.py --watchlist sh000001,sz399001,hk00700
-python splitflap_quote.py --debug                  # 打印渲染诊断信息
-python splitflap_quote.py --dump-render out.png    # 只渲染一张卡片后退出（自检用）
+python splitflap_quote.py --debug                  # print rendering diagnostics
+python splitflap_quote.py --dump-render out.png    # render one card and exit (self-check)
 ```
 
-### 打包
+### Packaging
 
 ```bash
 pip install pyinstaller
 powershell -ExecutionPolicy Bypass -File .\build.ps1
-# 产物：dist\Splitflap-quoteV2.0.exe
+# output: dist\Splitflap-quoteV2.0.exe
 ```
 
-> 打包前先关掉正在运行的小窗 —— exe 被占用时 PyInstaller 会写到一半失败。
+> Close the running widget before packaging — if the exe is locked, PyInstaller fails halfway.
 
-### 重新生成 README 素材
+### Regenerating the README assets
 
 ```bash
 python tools/make_readme_assets.py
@@ -325,16 +329,16 @@ python tools/make_readme_assets.py
 
 ---
 
-## 已知限制
+## Known limitations
 
-- **只支持 Windows**。用了 Win32 API（去标题栏、色键抠图）、tkinter、Windows 系统字体路径。
-- **exe 未签名** → 首次运行 SmartScreen 会拦截，点「仍要运行」即可。
-- **美股 5 日分时粒度较粗**：只有 5 分钟 K（每天 78 个点），因为新浪只提供这个粒度。
-- **美股没有盘前 / 盘后的真实分时数据**，只有常规交易时段。
-- **字体路径硬编码**在源码里（微软雅黑、Segoe UI、Consolas）。换系统或精简版 Windows 可能缺字体，会回退到默认字体。
-- **自选列表**存在 `%LOCALAPPDATA%\Splitflap-quote\watchlist.json`（固定用户目录，更新/挪动 exe、关机清理下载目录都不会丢；旧版放在 exe 同目录或 `StockQuoteWidget` 下的会自动迁移），最多 20 只；改文件后用右键菜单「重新加载自选」。
-- **趋势信号**仅为基于价格变化与 ALMA 平滑的指标演示，不构成任何投资建议。
-- **多市场状态**按工作日 + 自动休市表判断（A股 / 港股按年抓取并缓存，美股按 NYSE 规则本地计算，已处理美股夏令时）；支持整日休市，**不支持半日市 / 临时休市 / 交易所临时公告**。
+- **Windows only.** It uses Win32 APIs (borderless window, color-key transparency), tkinter and Windows system font paths.
+- **The exe is unsigned** → SmartScreen intercepts the first launch; choose "Run anyway".
+- **US 5-day intraday is coarse**: only 5-minute bars (78 points per day), because that is the only granularity Sina provides.
+- **No real pre-market or after-hours intraday data for US**, only the regular session.
+- **Font paths are hard-coded** in the source (Microsoft YaHei, Segoe UI, Consolas). On another system or a stripped-down Windows install the fonts may be missing and it falls back to the default font.
+- **The watchlist** lives at `%LOCALAPPDATA%\Splitflap-quote\watchlist.json` (a fixed user directory, so it survives updates, moving the exe and cleaning the Downloads folder; older locations next to the exe or under `StockQuoteWidget` migrate automatically), up to 20 symbols; edit the file and use the right-click menu item "Reload watchlist".
+- **The trend signal** is an indicator demo based on price movement and ALMA smoothing, not investment advice.
+- **Multi-market status** uses weekdays plus an automatically fetched holiday table (A-share / HK fetched per year and cached, US computed locally from the NYSE rules, with US daylight saving time handled); full-day closures are supported, **early closes, ad-hoc closures and exchange announcements are not**.
 
 ---
 
@@ -348,26 +352,26 @@ python tools/make_readme_assets.py
 
 ---
 
-## 开发说明
+## Development notes
 
-单文件 `splitflap_quote.py`，约 2200 行，无框架。
+Single file `splitflap_quote.py`, about 2200 lines, no framework.
 
-**渲染**：整张卡片用 Pillow 画成一张 RGBA 图，再贴到 tkinter Canvas（tkinter 画不出圆角、翻牌格、渐变）。先按 2× 超采样绘制，再用 BOX 滤镜缩到物理像素 —— 不用 LANCZOS，因为它缩小 2× 时会在高对比边缘产生振铃。
+**Rendering**: the whole card is drawn with Pillow into one RGBA image and then pasted onto a tkinter Canvas (tkinter cannot draw rounded corners, flap cells or gradients). It is drawn at 2x supersampling and then shrunk to physical pixels with the BOX filter — not LANCZOS, because shrinking 2x with LANCZOS produces ringing on high-contrast edges.
 
-**圆角透明**：Tk 的 PhotoImage 不支持 per-pixel alpha（8.6 实测会丢掉 alpha 通道），所以用 `-transparentcolor` 色键抠图。色键只抠**完全等于**色键色的像素，所以边缘必须只有「卡片色」和「纯色键色」两种，中间态会抠不干净。
+**Rounded transparency**: Tk's PhotoImage does not support per-pixel alpha (testing on 8.6 showed the alpha channel is dropped), so the `-transparentcolor` color key is used instead. The color key only removes pixels that are **exactly** the key color, so edges must contain only "card color" and "pure key color" — intermediate values are not removed cleanly.
 
-**DPI**：canvas 坐标单位是物理像素，PhotoImage 也必须是物理尺寸，所以渲染时按屏幕缩放系数（`winfo_fpixels("1i")/96`）输出。
+**DPI**: canvas coordinates are physical pixels and the PhotoImage must match the physical size, so the render uses the screen scale factor (`winfo_fpixels("1i")/96`).
 
-**点击外部最小化**用 `GetAsyncKeyState` 的**低位（latched）**做按下检测 + 光标是否在窗口矩形外，60ms 轮询。只看高位会漏掉短于轮询间隔的点击。
+**Minimize on outside click** uses the **low (latched) bit** of `GetAsyncKeyState` for press detection plus a check that the cursor is outside the window rectangle, polled every 60ms. Looking only at the high bit misses clicks shorter than the polling interval.
 
 ---
 
-## 许可证
+## License
 
 [MIT](LICENSE) © 2026 Tuus-Ai
 
 ---
 
 <p align="center">
-  更多好物分享，小红书：Tuus
+  Author: <a href="https://github.com/Tuus-Ai">Tuus-Ai</a> · More projects: <a href="https://github.com/Tuus-Ai">github.com/Tuus-Ai</a>
 </p>

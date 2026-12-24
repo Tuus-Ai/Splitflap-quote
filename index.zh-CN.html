@@ -1,0 +1,256 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Splitflap-quote — 登机牌式翻牌价格的 Windows 桌面行情小窗</title>
+  <meta name="description" content="一个极简的 Windows 桌面行情小窗，登机牌式翻牌价格显示。支持 A 股 / 港股 / 美股。免费公开数据，单文件 exe，无需账号。">
+  <meta name="keywords" content="Windows 桌面小工具, 登机牌翻牌行情, A股, 港股, 美股, Python Tkinter Pillow, 开源">
+  <link rel="alternate" hreflang="en" href="https://tuus-ai.github.io/Splitflap-quote/">
+  <link rel="alternate" hreflang="zh-CN" href="https://tuus-ai.github.io/Splitflap-quote/index.zh-CN.html">
+  <style>
+    :root {
+      --bg: #0b0f15;
+      --card: #11151b;
+      --line: #1e2632;
+      --text: #e6ebf2;
+      --muted: #8b97a6;
+      --gold: #ffd166;
+      --green: #3ddc84;
+      --red: #ff5c7a;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      background: var(--bg);
+      color: var(--text);
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "Microsoft YaHei", sans-serif;
+      line-height: 1.65;
+    }
+    main {
+      max-width: 900px;
+      margin: 0 auto;
+      padding: 42px 20px 72px;
+    }
+    h1 { font-size: 34px; margin: 0 0 8px; letter-spacing: -0.6px; }
+    h2 { font-size: 20px; margin: 36px 0 14px; }
+    .sub { color: var(--muted); font-size: 15px; margin-bottom: 22px; }
+    .lang {
+      font-size: 13px;
+      margin-bottom: 18px;
+    }
+    .lang a { color: var(--muted); text-decoration: none; }
+    .lang a:hover { color: var(--gold); }
+    .hero {
+      width: 100%;
+      border-radius: 14px;
+      border: 1px solid var(--line);
+      display: block;
+      margin-bottom: 22px;
+    }
+    .links { display: flex; flex-wrap: wrap; gap: 10px; margin-bottom: 26px; }
+    .links a {
+      display: inline-block;
+      padding: 8px 14px;
+      border-radius: 10px;
+      border: 1px solid var(--line);
+      background: var(--card);
+      color: var(--text);
+      text-decoration: none;
+      font-size: 14px;
+    }
+    .links a:hover { border-color: var(--gold); }
+    .links a.primary { border-color: var(--gold); color: var(--gold); }
+
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 14px;
+      margin-bottom: 22px;
+    }
+    th, td {
+      text-align: left;
+      border-bottom: 1px solid var(--line);
+      padding: 10px 8px;
+      vertical-align: top;
+    }
+    th { color: var(--muted); font-weight: 500; width: 150px; }
+
+    .grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+      gap: 12px;
+      margin-bottom: 22px;
+    }
+    .card {
+      background: var(--card);
+      border: 1px solid var(--line);
+      border-radius: 12px;
+      padding: 14px;
+      font-size: 14px;
+    }
+    .card b { display: block; margin-bottom: 4px; }
+    .card span { color: var(--muted); }
+
+    .shots {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 12px;
+      margin-bottom: 22px;
+      align-items: start;
+    }
+    .shot {
+      background: var(--card);
+      border: 1px solid var(--line);
+      border-radius: 12px;
+      overflow: hidden;
+    }
+    .shot img {
+      width: 100%;
+      display: block;
+    }
+    .shot .cap {
+      padding: 10px 12px;
+      font-size: 12px;
+      color: var(--muted);
+      border-top: 1px solid var(--line);
+    }
+    .shot.wide {
+      grid-column: 1 / -1;
+    }
+    .shot.wide img {
+      max-height: 260px;
+      object-fit: contain;
+      background: var(--bg);
+    }
+    .shot.full {
+      grid-column: 1 / -1;
+    }
+    .shot.full img {
+      max-height: 520px;
+      object-fit: contain;
+      background: var(--bg);
+    }
+
+    details {
+      background: var(--card);
+      border: 1px solid var(--line);
+      border-radius: 12px;
+      padding: 12px 14px;
+      margin-bottom: 10px;
+    }
+    summary { cursor: pointer; font-weight: 600; }
+    details p { color: var(--muted); font-size: 14px; margin: 8px 0 0; }
+
+    .note {
+      color: var(--muted);
+      font-size: 12px;
+      border-top: 1px solid var(--line);
+      padding-top: 16px;
+      margin-top: 28px;
+    }
+    .author {
+      text-align: center;
+      font-size: 13px;
+      color: var(--muted);
+      margin-top: 22px;
+    }
+    .author a { color: var(--muted); }
+    .author a:hover { color: var(--gold); }
+    code { color: var(--green); }
+
+    @media (max-width: 640px) {
+      .shots { grid-template-columns: 1fr; }
+      .shot.wide, .shot.full { grid-column: auto; }
+      h1 { font-size: 28px; }
+    }
+  </style>
+</head>
+<body>
+  <main>
+    <p class="lang"><a href="index.html">English</a> · <b>简体中文</b></p>
+
+    <h1>Splitflap-quote</h1>
+    <p class="sub">
+      一个极简的 Windows 桌面行情小窗，登机牌式的翻牌价格显示。
+      支持 A 股 / 港股 / 美股。单文件 exe、免费公开数据、无需账号。
+    </p>
+
+    <img class="hero" src="assets/hero.png" alt="Splitflap-quote 桌面行情小窗，登机牌式翻牌价格显示">
+
+    <div class="links">
+      <a class="primary" href="https://github.com/Tuus-Ai/Splitflap-quote/releases/latest">下载最新版本</a>
+      <a href="https://github.com/Tuus-Ai/Splitflap-quote">GitHub 仓库</a>
+      <a href="https://dev.to/tuusai/i-built-a-split-flap-stock-ticker-that-lives-in-the-corner-of-my-windows-desktop-1da">DEV.to 技术文章</a>
+      <a href="https://github.com/Tuus-Ai">作者 GitHub</a>
+    </div>
+
+    <h2>它能做什么</h2>
+    <table>
+      <tr><th>翻牌价格</th><td>登机牌式数字，红涨绿跌，小数位用弱一档同色区分。</td></tr>
+      <tr><th>市场</th><td>A 股 / 港股 / 美股，个股、ETF、指数都支持。</td></tr>
+      <tr><th>周期</th><td>分时 / 5 日 / 日K / 周K / 月K，带均线与可选趋势叠加。</td></tr>
+      <tr><th>低打扰</th><td>拖到屏幕上边收成迷你登机牌，点窗口外收进系统托盘。</td></tr>
+      <tr><th>本地优先</th><td>无账号、无后端、无埋点，自选存成本地 JSON。</td></tr>
+      <tr><th>平台</th><td>仅 Windows 10 / 11，Python + Tkinter + Pillow，单文件 exe 约 31 MB。</td></tr>
+    </table>
+
+    <h2>界面</h2>
+    <div class="shots">
+      <div class="shot">
+        <img src="assets/card-dark.png" alt="深色主题展开卡片">
+        <div class="cap">深色主题 · 展开卡片</div>
+      </div>
+      <div class="shot">
+        <img src="assets/card-light.png" alt="浅色主题展开卡片">
+        <div class="cap">浅色主题 · 展开卡片</div>
+      </div>
+      <div class="shot wide">
+        <img src="assets/capsule.png" alt="贴上边的迷你登机牌">
+        <div class="cap">贴上边的迷你登机牌 · 与展开卡片同一套渲染</div>
+      </div>
+      <div class="shot full">
+        <img src="assets/periods.png" alt="周期与趋势叠加">
+        <div class="cap">周期 + 趋势叠加</div>
+      </div>
+    </div>
+
+    <h2>什么时候适合用</h2>
+    <div class="grid">
+      <div class="card"><b>适合</b><span>上班时扫一眼某一只标的，在桌面角落放一个低存在感的行情窗。</span></div>
+      <div class="card"><b>不适合</b><span>高频交易、自动下单、全市场量化选股，以及把它当投资建议。</span></div>
+    </div>
+
+    <h2>常见问题</h2>
+    <details>
+      <summary>需要 API key 或账号吗？</summary>
+      <p>不需要。它只用免费的公开行情接口，全部在本地渲染，配置也只存在你自己的电脑上。</p>
+    </details>
+    <details>
+      <summary>支持哪些市场和品种？</summary>
+      <p>A 股、港股、美股，个股、ETF 和指数。搜索框接受名称或代码。</p>
+    </details>
+    <details>
+      <summary>能跑在 macOS 或 Linux 上吗？</summary>
+      <p>不能。无边框窗口、色键透明和托盘交互都用到了 Win32 API，所以只支持 Windows 10 / 11。</p>
+    </details>
+    <details>
+      <summary>为什么首次运行会弹 SmartScreen？</summary>
+      <p>exe 没有做代码签名，选「更多信息 → 仍要运行」即可。本地自己从源码打包可以避免这个提示。</p>
+    </details>
+    <details>
+      <summary>趋势信号算投资建议吗？</summary>
+      <p>不算。它是基于价格变化和 ALMA 平滑的指标演示，不预测价格，也不推荐买卖。</p>
+    </details>
+
+    <p class="note">
+      本工具只展示行情，不提供任何投资建议。数据来自公开接口，可能有延迟，请以交易所和券商的正式数据为准。
+      趋势信号仅为指标演示，不构成投资建议。
+    </p>
+
+    <p class="author">
+      Author: <a href="https://github.com/Tuus-Ai">Tuus-Ai</a> · More projects: <a href="https://github.com/Tuus-Ai">github.com/Tuus-Ai</a>
+    </p>
+  </main>
+</body>
+</html>

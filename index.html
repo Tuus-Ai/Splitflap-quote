@@ -6,6 +6,8 @@
   <title>Splitflap-quote — a split-flap stock ticker for Windows desktop</title>
   <meta name="description" content="A minimal Windows desktop quote widget with split-flap price display. A-share, HK and US markets. Free public data, single exe, no account.">
   <meta name="keywords" content="Windows desktop stock widget, split-flap ticker, A-share, HK stock, US stock, Python Tkinter Pillow, open source">
+  <link rel="alternate" hreflang="en" href="https://tuus-ai.github.io/Splitflap-quote/">
+  <link rel="alternate" hreflang="zh-CN" href="https://tuus-ai.github.io/Splitflap-quote/index.zh-CN.html">
   <style>
     :root {
       --bg: #0b0f15;
@@ -33,6 +35,12 @@
     h1 { font-size: 34px; margin: 0 0 8px; letter-spacing: -0.6px; }
     h2 { font-size: 20px; margin: 36px 0 14px; }
     .sub { color: var(--muted); font-size: 15px; margin-bottom: 22px; }
+    .lang {
+      font-size: 13px;
+      margin-bottom: 18px;
+    }
+    .lang a { color: var(--muted); text-decoration: none; }
+    .lang a:hover { color: var(--gold); }
     .hero {
       width: 100%;
       border-radius: 14px;
@@ -141,6 +149,14 @@
       padding-top: 16px;
       margin-top: 28px;
     }
+    .author {
+      text-align: center;
+      font-size: 13px;
+      color: var(--muted);
+      margin-top: 22px;
+    }
+    .author a { color: var(--muted); }
+    .author a:hover { color: var(--gold); }
     code { color: var(--green); }
 
     @media (max-width: 640px) {
@@ -152,6 +168,8 @@
 </head>
 <body>
   <main>
+    <p class="lang"><b>English</b> · <a href="index.zh-CN.html">简体中文</a></p>
+
     <h1>Splitflap-quote</h1>
     <p class="sub">
       A minimal Windows desktop quote widget with a split-flap price display.
@@ -164,6 +182,7 @@
       <a class="primary" href="https://github.com/Tuus-Ai/Splitflap-quote/releases/latest">Download latest release</a>
       <a href="https://github.com/Tuus-Ai/Splitflap-quote">GitHub repository</a>
       <a href="https://dev.to/tuusai/i-built-a-split-flap-stock-ticker-that-lives-in-the-corner-of-my-windows-desktop-1da">DEV.to technical post</a>
+      <a href="https://github.com/Tuus-Ai">Author on GitHub</a>
     </div>
 
     <h2>What it does</h2>
@@ -228,6 +247,10 @@
       This tool only displays market data and does not provide investment advice.
       Data comes from public endpoints and may be delayed; use exchange or broker data for official prices.
       Trend signals are indicator demos only, not investment advice.
+    </p>
+
+    <p class="author">
+      Author: <a href="https://github.com/Tuus-Ai">Tuus-Ai</a> · More projects: <a href="https://github.com/Tuus-Ai">github.com/Tuus-Ai</a>
     </p>
   </main>
 </body>
