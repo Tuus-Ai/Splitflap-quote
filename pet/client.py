@@ -50,9 +50,17 @@ class PetClient:
         else:
             cmd = [sys.executable, sys.argv[0], "--pet-worker", "--pet-port", str(self._server._port),
                    "--pet-parent-pid", str(os.getpid())]
+        si = None
+        flags = 0
+        if os.name == "nt":
+            flags = subprocess.CREATE_NO_WINDOW           # 不闪控制台黑框
+            si = subprocess.STARTUPINFO()
+            si.dwFlags |= subprocess.STARTF_USESHOWWINDOW
+            si.wShowWindow = 0                            # SW_HIDE
         try:
             self._proc = subprocess.Popen(cmd, stdin=subprocess.DEVNULL,
-                                          stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+                                          stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                                          creationflags=flags, startupinfo=si)
         except OSError:
             self._proc = None
 

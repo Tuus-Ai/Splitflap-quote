@@ -1778,24 +1778,40 @@ class QuoteWidget:
         return m
 
     def _pet_menu_at(self, x, y):
-        """桌宠右键菜单。m.post 不阻塞、不抢焦点；关闭（点外面 / Esc / 再右键）由
-        _poll_outside_click（左键）+ _poll_pet_menu（Esc / 右键）主动管。"""
+        """桌宠右键菜单：和主卡片 _menu 一样用 tk_popup（阻塞 + grab），菜单项能点、
+        点外面 / Esc / 再右键由 grab 原生关闭。"""
         if self._pet_menu is not None or time.time() < self._pet_menu_closed_at:
             self._close_pet_menu()              # 还开着 / 刚关：这次右键只负责关
             return
         m = self._build_pet_menu()
         self._pet_menu = m
-        self._menu_guard_until = time.time() + 120.0   # 菜单开着时点桌面不算「点窗口外」
+        self._menu_guard_until = time.time() + 15.0   # 菜单开着时点桌面不算「点窗口外」
         self._pet_input(False)                        # 菜单开着时桌宠不响应点击
-        m.post(int(x), int(y))                        # 只显示，不阻塞、不抢焦点
-        self.root.after(30, self._poll_pet_menu)
+        if self._pet is not None:
+            self._pet.hide()                          # 桌宠窗口是 topmost，会挡住菜单点击；先藏起来
+        time.sleep(0.15)                              # 等 IPC 把桌宠藏起来（worker 循环 ~30ms）
+        try:
+            m.tk_popup(int(x), int(y))                # 阻塞到菜单关掉（同主卡片）
+        finally:
+            try:
+                m.grab_release()
+            except Exception:
+                pass
+            try:
+                m.destroy()
+            except Exception:
+                pass
+        self._pet_menu = None
+        self._pet_menu_closed_at = time.time() + 0.3
+        self._menu_guard_until = time.time() + 0.4
+        self._pet_input(True)
+        if self._pet is not None and self._v_pet_vis.get():
+            self._pet.show()                          # 菜单关了再显示桌宠
 
     def _pet_cmd(self, fn):
-        """菜单项：先关菜单再执行（不选不做动作 —— 关菜单本身不触发任何命令）。"""
-        def run():
-            self._close_pet_menu()
-            fn()
-        return run
+        """菜单项命令：直接执行；tk_popup 会在命令返回后自己收起菜单。
+        别在命令里先 destroy 菜单 —— 菜单正在处理这次点击，destroy 会打断命令。"""
+        return fn
 
     def _close_pet_menu(self):
         m, self._pet_menu = self._pet_menu, None
@@ -1811,20 +1827,6 @@ class QuoteWidget:
         self._pet_menu_closed_at = time.time() + 0.3
         self._menu_guard_until = time.time() + 0.4
         self._pet_input(True)
-
-    def _poll_pet_menu(self):
-        """菜单开着时 Esc / 再右键都能关（点外面由 _poll_outside_click 关）。"""
-        if self._pet_menu is None:
-            return
-        k = ctypes.windll.user32
-        rb, esc = k.GetAsyncKeyState(0x02), k.GetAsyncKeyState(0x1B)
-        if not self._pet_menu_rb_up:
-            if not (rb & 0x8000):
-                self._pet_menu_rb_up = True
-        elif (esc & 1) or (rb & 1) or (esc & 0x8000) or (rb & 0x8000):
-            self._close_pet_menu()
-            return
-        self.root.after(30, self._poll_pet_menu)
 
     def _pet_input(self, on: bool):
         """菜单开着时别让桌宠响应点击 —— 点桌面 / 点桌宠关菜单不该触发它的交互。"""
@@ -2499,8 +2501,7 @@ class QuoteWidget:
             fired = pressed_since or edge
 
             if fired and self._pet_menu is not None:
-                self._close_pet_menu()                    # 点在别的程序 / 桌面：主动关菜单
-                self._prev_lbutton = False
+                self._prev_lbutton = False                # 菜单开着时点桌面：交给 tk_popup 关，不缩卡片
                 self.root.after(60, self._poll_outside_click)
                 return
             was_viewable = self._was_viewable

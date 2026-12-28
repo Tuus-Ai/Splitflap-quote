@@ -32,6 +32,9 @@ WS_EX_NOACTIVATE = 0x08000000
 SWP_NOZORDER = 0x0004
 SWP_NOACTIVATE = 0x0010
 SWP_NOCOPYBITS = 0x0100
+SWP_NOMOVE = 0x0002
+SWP_NOSIZE = 0x0001
+SWP_FRAMECHANGED = 0x0020
 
 CW = 336                      # 画布宽（CSS px）：要放得下原版那种宽气泡
 CHAR_H = 178                  # 角色区高（SVG viewBox 45x45 按高缩放，角色约占 1/3）
@@ -181,13 +184,20 @@ class PetWindow:
 
     # ------------------------------------------------ 位置
     def _sync_hwnd(self):
-        """按标题精确找窗口（每次都找：pywebview 可能重建句柄，缓存的 hwnd 会失效）。"""
+        """按标题精确找窗口（每次都找：pywebview 可能重建句柄，缓存的 hwnd 会失效）。
+        每次都补 WS_EX_TOOLWINDOW|WS_EX_NOACTIVATE：pywebview/WinForms 显示窗口时会重置样式，
+        只设一次的话 ALT-TAB / 任务栏又会出现桌宠窗口项。"""
         h = user32.FindWindowW(None, self._web_title)
-        if h and h != self._hwnd:
+        if h:
             self._hwnd = h
             try:
                 ex = user32.GetWindowLongW(h, GWL_EXSTYLE)
-                user32.SetWindowLongW(h, GWL_EXSTYLE, ex | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE)
+                if not (ex & WS_EX_TOOLWINDOW) or not (ex & WS_EX_NOACTIVATE):
+                    user32.SetWindowLongW(h, GWL_EXSTYLE,
+                                          ex | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE)
+                    user32.SetWindowPos(h, None, 0, 0, 0, 0,
+                                        SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER |
+                                        SWP_NOACTIVATE | SWP_FRAMECHANGED)
             except Exception:
                 pass
         return self._hwnd

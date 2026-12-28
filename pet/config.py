@@ -104,11 +104,13 @@ DEFAULTS = {
         "eye": {"ratio_x": 0.489, "ratio_y": 0.756, "max_offset": 3.0,
                 "body_scale": 0.33, "shadow_shift": 0.3,
                 "states": ["idle", "drowsy", "mini"]},
-        # 原版 hitBoxes（用户坐标 x, y, w, h）+ 按文件的例外
+        # 命中只算角色本体（原版 hitBoxes 用户坐标）。default = 身体/手脚/眼睛；
+        # 只有 wideHitboxFiles（error / notification）才放宽成 wide，睡着的用更扁的 sleeping。
+        # 原版的 fileHitBoxes 里 working-typing / working-building 把「电脑 / 代码窗」也算了进去，
+        # 按你的要求（命中不含电脑、问号、金星、眩晕星、探头外溢、气泡）去掉这些按文件放宽项，
+        # 让 working 也走 default 本体框 —— 渲染区照常含外溢动画，只是点不到。
         "hit_boxes": {"default": [-1, 5, 17, 12], "sleeping": [-2, 9, 19, 7], "wide": [-3, 3, 21, 14]},
-        "hit_box_files": {"clawd-working-typing.svg": [-2, -7, 20, 24],
-                          "clawd-working-building.svg": [-1, -2, 17, 19],
-                          "clawd-outlaw-bender.svg": [-1, 1, 27, 20]},
+        "hit_box_files": {},
         "wide_hitbox_files": ["clawd-error.svg", "clawd-notification.svg"],
         "sleeping_hitbox_files": ["clawd-sleeping.svg", "clawd-collapse-sleep.svg"],
     },

@@ -98,6 +98,16 @@ def test_menu_request_survives_input_gate():
     assert not win.pet.dragging, "菜单开着时按下不该进入拖拽"
 
 
+def test_hit_boxes_body_only():
+    """命中只算本体：working 不带电脑、只有 wide/sleeping 放宽。"""
+    from pet import config
+    th = config.load()["theme"]
+    assert th["hit_box_files"] == {}, "working 的电脑/代码窗命中框要去掉"
+    assert th["hit_boxes"]["default"] == [-1, 5, 17, 12], "default = 身体"
+    assert th["wide_hitbox_files"] == ["clawd-error.svg", "clawd-notification.svg"], "只有这两个放宽"
+    assert th["sleeping_hitbox_files"] == ["clawd-sleeping.svg", "clawd-collapse-sleep.svg"]
+
+
 TESTS = [v for k, v in sorted(globals().items()) if k.startswith("test_")]
 
 

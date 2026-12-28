@@ -16,7 +16,7 @@ import splitflap_quote as M
 from pet import config as pet_config
 
 METHODS = ("_build_pet_menu", "_pet_menu_at", "_pet_cmd", "_close_pet_menu", "_pet_input",
-           "_poll_pet_menu", "_meeting_left", "_pet_meeting", "_pet_meeting_end",
+           "_meeting_left", "_pet_meeting", "_pet_meeting_end",
            "_poll_meeting", "_on_pet_menu", "_on_pet_cfg_set")
 
 
@@ -33,7 +33,10 @@ def mk_stub():
     s._v_meeting = tk.BooleanVar(s.root, False)
     s._v_mini = tk.BooleanVar(s.root, False)
     s._pet_cfg = pet_config.load({"enabled": False})
-    s._pet = None
+    s._pet = types.SimpleNamespace(hide=lambda: None, show=lambda: None, set_input=lambda on: None,
+                                   set_cfg=lambda cfg: None)
+    s._pet_start = lambda: None
+    s._pet_stop = lambda: None
     s._pet_menu = None
     s._pet_menu_closed_at = 0.0
     s._menu_guard_until = 0.0
@@ -44,7 +47,7 @@ def mk_stub():
         setattr(s, name, types.MethodType(getattr(M.QuoteWidget, name), s))
     M.load_settings = lambda: dict(s._saved)
     M.save_settings = lambda st: s._saved.update(st)
-    tk.Menu.post = lambda self, x, y: None          # 只验结构，不真弹（弹出的行为由实机验证）
+    tk.Menu.tk_popup = lambda self, x, y: None      # 只验结构，不真弹（弹出的行为由实机验证）
     return s
 
 
@@ -98,15 +101,14 @@ def test_meeting_durations_persist_and_restore():
 
 def test_close_paths():
     s = mk_stub()
-    s._pet_menu_at(120, 140)                            # m.post 不阻塞：菜单引用保持
-    assert s._pet_menu is not None, "打开后菜单引用在"
-    s._close_pet_menu()
-    assert s._pet_menu is None and s._pet_menu_closed_at > time.time(), "关掉后短时间内不再弹"
+    s._pet_menu_at(120, 140)                            # tk_popup 阻塞（stub 了）：返回即清理
+    assert s._pet_menu is None, "tk_popup 返回后菜单引用清掉"
+    assert s._pet_menu_closed_at > time.time(), "关掉后短时间内不再弹"
     s._pet_menu_at(120, 140)                            # 刚关掉时再右键：只关不重开
     assert s._pet_menu is None and s._pet_menu_closed_at > time.time(), "再次右键不该重开菜单"
     s._pet_menu_closed_at = 0.0
     s._pet_menu_at(120, 140)                            # 冷却过了可以再开
-    assert s._pet_menu is not None, "冷却过了可以再开"
+    assert s._pet_menu is None and s._pet_menu_closed_at > time.time(), "重开一次后再次清理"
     s._close_pet_menu()
     s.root.destroy()
 
