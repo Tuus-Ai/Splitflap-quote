@@ -30,9 +30,11 @@ DEFAULTS = {
     "drowsy": 20.0,              # 打盹多久后睡着
     "dizzy": 6.0,                # 鼠标转圈眩晕时长（原版 autoReturn.dizzy 6000ms）
     "idle_gap": 10.0,             # 两个空闲动画之间基础待机帧停多久
+    "move_hold_sec": 1.2,         # 鼠标停手这么久之内算「还在动」：不切自动表情、保持眼睛跟随
     "yawn_sec": 3.0,              # 空闲到点先打哈欠（原版 timings.yawnDuration）
     "collapse_sec": 1.5,          # 打盹到点倒下（原版没给时长，SVG 自带倒下动画，取 1.5s）
     "wake_sec": 1.5,              # 被叫醒播一下（原版 timings.wakeDuration）
+    "anim_overrides_file": "",   # 原版导出的动画覆盖 JSON；留空就找桌面上最新的 clawd-animation-overrides-*.json
     "edge_snap": 24,             # 拖到离屏幕左右边缘这么近（逻辑像素）就吸附成 mini
     "spin_window": 3.0,          # 这段时间内要转够 spin_angle（速度要求：慢转攒不够）
     "spin_angle": 1800.0,        # 累计转角：5 圈
@@ -89,25 +91,15 @@ DEFAULTS = {
                       "annoyed": {"files": ["clawd-react-annoyed.svg"], "sec": 3.5},
                       "double": {"files": ["clawd-react-double.svg", "clawd-react-double-jump.svg"],
                                  "sec": 3.5}},
-        # 原版 miniMode：同一尺寸裁切（不缩放），offsetRatio = 角色被推出屏幕的比例
-        "mini": {"offset_ratio": 0.486,
-                 "frames": {"idle": "clawd-mini-idle.svg", "thinking": "clawd-mini-typing.svg",
-                            "working": "clawd-mini-typing.svg", "editing": "clawd-mini-typing.svg",
-                            "approval": "clawd-mini-alert.svg", "error": "clawd-mini-alert.svg",
-                            "success": "clawd-mini-happy.svg", "sleeping": "clawd-mini-sleep.svg",
-                            "drowsy": "clawd-mini-sleep.svg", "dizzy": "clawd-mini-idle.svg",
-                            "drag": "clawd-mini-idle.svg",
-                            "yawn": "clawd-mini-enter-sleep.svg",
-                            "collapse": "clawd-mini-enter-sleep.svg",
-                            "wake": "clawd-mini-idle.svg"}},
-        # 原版 workingTiers：按 busy_window 内的忙碌事件数（对应原版的并发 session 数）升级
-        "working_tiers": [{"min": 3, "file": "clawd-working-building.svg"},
-                          {"min": 2, "file": "clawd-headphones-groove.svg"},
-                          {"min": 1, "file": "clawd-working-typing.svg"}],
-        # 原版 idleEasterEggs：概率 + 时长 + 冷却。原版还要求戴上牛仔帽 / 香烟配件，
-        # 本项目没有配件系统，所以去掉这个门槛（否则永远不会触发）。
-        "easter_eggs": [{"file": "clawd-outlaw-bender.svg", "sec": 15.0,
-                         "chance": 0.5, "cooldown_sec": 1800.0}],
+        # 原版 miniMode：同一尺寸裁切（不缩放）。offset_ratio = 角色被推出屏幕的比例；
+        # peek = 鼠标靠近时探出来（reveal = 探头时只藏这么多）；slide = 平移动画时长。
+        "mini": {"offset_ratio": 0.486, "peek_reveal": 0.12, "peek_sec": 4.0,
+                 "slide_sec": 0.35, "peek_slide_sec": 0.25,
+                 # 吸附态默认「伸手 idle」；只有真发了任务事件才切对应表情
+                 "frames": {"idle": "clawd-mini-idle.svg", "enter": "clawd-mini-enter.svg",
+                            "peek": "clawd-mini-peek.svg", "working": "clawd-mini-typing.svg",
+                            "alert": "clawd-mini-alert.svg", "happy": "clawd-mini-happy.svg",
+                            "sleeping": "clawd-mini-sleep.svg"}},
         # 原版 eyeTracking：偏移量单位是 SVG 用户坐标（viewBox 45x45），不是屏幕像素
         "eye": {"ratio_x": 0.489, "ratio_y": 0.756, "max_offset": 3.0,
                 "body_scale": 0.33, "shadow_shift": 0.3,

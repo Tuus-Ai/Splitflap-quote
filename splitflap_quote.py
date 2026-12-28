@@ -1470,6 +1470,14 @@ class QuoteWidget:
         self._v_dnd = tk.BooleanVar(value=self._pet_cfg["dnd"])
         self._v_meeting = tk.BooleanVar(value=self._pet_cfg["meeting"])
         self._v_mini = tk.BooleanVar(value=self._pet_cfg["mini_mode"])
+        self._pet_menu = None                  # 桌宠右键菜单（开着时）
+        self._pet_menu_closed_at = 0.0
+        self._pet_menu_rb_up = False         # 刚关掉的一小段时间里不再弹（那次右键只负责关）
+        self._meeting_until = float(self._pet_cfg.get("meeting_until") or 0.0)
+        if self._v_meeting.get() and self._meeting_until and time.time() >= self._meeting_until:
+            self._v_meeting.set(False)          # 上次定的会已经开完
+            self._meeting_until = 0.0
+        self.root.after(5000, self._poll_meeting)
         if self._pet_cfg["enabled"]:
             self._pet_start()
         self._place()
@@ -1701,7 +1709,8 @@ class QuoteWidget:
         self._thr = ThresholdWatch(self._pet_cfg["thresholds"])
         self._sig = SignalWatch()
         self._pet = PetClient(self._pet_cfg,
-                              on_menu=lambda x, y: self.root.after(0, lambda: self._pet_menu_at(x, y)))
+                              on_menu=lambda x, y: self.root.after(0, lambda: self._pet_menu_at(x, y)),
+                              on_cfg_set=lambda k, v: self.root.after(0, lambda: self._on_pet_cfg_set(k, v)))
 
     def _pet_stop(self):
         self._pet.close()
@@ -1744,9 +1753,11 @@ class QuoteWidget:
         cfg["mini_mode"] = bool(self._v_mini.get())
         st = load_settings()
         p = st.get("pet") if isinstance(st.get("pet"), dict) else {}
+        cfg["meeting_until"] = self._meeting_until
         p.update(enabled=cfg["enabled"], visible=cfg["visible"], bubble=cfg["bubble"],
                  bubble_auto_alert=cfg["bubble_auto_alert"], dnd=cfg["dnd"],
-                 meeting=cfg["meeting"], mini_mode=cfg["mini_mode"])
+                 meeting=cfg["meeting"], meeting_until=self._meeting_until,
+                 mini_mode=cfg["mini_mode"])
         st["pet"] = p
         save_settings(st)                       # 先存：桌宠进程启动时读 settings.json
         if cfg["enabled"] and self._pet is None:
@@ -1756,31 +1767,102 @@ class QuoteWidget:
         elif self._pet is not None:
             self._pet.set_cfg(cfg)              # 运行时变更：显示/隐藏/气泡/极简等
 
-    def _pet_menu_at(self, x, y):
-        """桌宠右键菜单（极简，对齐原版）：核心开关 + 气泡 + 退出。"""
+    def _build_pet_menu(self):
+        """桌宠右键菜单（先精简到显示/隐藏 + 极简模式）。"""
+        cmd = self._pet_cmd
         m = tk.Menu(self.root, tearoff=0, bg=PANEL, fg=TEXT, activebackground=LINE,
                     activeforeground=TEXT, selectcolor=TEXT)
-        m.add_checkbutton(label="显示/隐藏", variable=self._v_pet_vis, command=self._on_pet_menu)
-        m.add_checkbutton(label="极简模式", variable=self._v_mini, command=self._on_pet_menu)
-        m.add_checkbutton(label="免打扰", variable=self._v_dnd, command=self._on_pet_menu)
-        m.add_checkbutton(label="会议模式", variable=self._v_meeting, command=self._on_pet_menu)
-        m.add_separator()
-        b = tk.Menu(m, tearoff=0, bg=PANEL, fg=TEXT, activebackground=LINE,
-                    activeforeground=TEXT, selectcolor=TEXT)
-        b.add_radiobutton(label="简略", variable=self._v_bubble, value="brief", command=self._on_pet_menu)
-        b.add_radiobutton(label="详细", variable=self._v_bubble, value="detail", command=self._on_pet_menu)
-        b.add_radiobutton(label="隐藏", variable=self._v_bubble, value="off", command=self._on_pet_menu)
-        m.add_cascade(label="气泡", menu=b)
-        m.add_checkbutton(label="重要提醒自动弹", variable=self._v_bubble_auto, command=self._on_pet_menu)
-        m.add_separator()
-        m.add_checkbutton(label="桌宠模块", variable=self._v_pet, command=self._on_pet_menu)
-        m.add_command(label="退出", command=self._quit)
-        self._menu_guard_until = time.time() + 15.0
+        m.add_checkbutton(label="显示/隐藏", variable=self._v_pet_vis, command=cmd(self._on_pet_menu))
+        m.add_checkbutton(label="极简模式", variable=self._v_mini, command=cmd(self._on_pet_menu))
+        m.bind("<Escape>", lambda e: self._close_pet_menu())
+        return m
+
+    def _pet_menu_at(self, x, y):
+        """桌宠右键菜单。m.post 不阻塞、不抢焦点；关闭（点外面 / Esc / 再右键）由
+        _poll_outside_click（左键）+ _poll_pet_menu（Esc / 右键）主动管。"""
+        if self._pet_menu is not None or time.time() < self._pet_menu_closed_at:
+            self._close_pet_menu()              # 还开着 / 刚关：这次右键只负责关
+            return
+        m = self._build_pet_menu()
+        self._pet_menu = m
+        self._menu_guard_until = time.time() + 120.0   # 菜单开着时点桌面不算「点窗口外」
+        self._pet_input(False)                        # 菜单开着时桌宠不响应点击
+        m.post(int(x), int(y))                        # 只显示，不阻塞、不抢焦点
+        self.root.after(30, self._poll_pet_menu)
+
+    def _pet_cmd(self, fn):
+        """菜单项：先关菜单再执行（不选不做动作 —— 关菜单本身不触发任何命令）。"""
+        def run():
+            self._close_pet_menu()
+            fn()
+        return run
+
+    def _close_pet_menu(self):
+        m, self._pet_menu = self._pet_menu, None
+        if m is not None:
+            try:
+                m.unpost()
+            except Exception:
+                pass
+            try:
+                m.destroy()
+            except Exception:
+                pass
+        self._pet_menu_closed_at = time.time() + 0.3
+        self._menu_guard_until = time.time() + 0.4
+        self._pet_input(True)
+
+    def _poll_pet_menu(self):
+        """菜单开着时 Esc / 再右键都能关（点外面由 _poll_outside_click 关）。"""
+        if self._pet_menu is None:
+            return
+        k = ctypes.windll.user32
+        rb, esc = k.GetAsyncKeyState(0x02), k.GetAsyncKeyState(0x1B)
+        if not self._pet_menu_rb_up:
+            if not (rb & 0x8000):
+                self._pet_menu_rb_up = True
+        elif (esc & 1) or (rb & 1) or (esc & 0x8000) or (rb & 0x8000):
+            self._close_pet_menu()
+            return
+        self.root.after(30, self._poll_pet_menu)
+
+    def _pet_input(self, on: bool):
+        """菜单开着时别让桌宠响应点击 —— 点桌面 / 点桌宠关菜单不该触发它的交互。"""
+        if self._pet is not None:
+            self._pet.set_input(on)
+
+    def _meeting_left(self) -> str:
+        if not self._v_meeting.get() or not self._meeting_until:
+            return ""
+        sec = self._meeting_until - time.time()
+        if sec <= 0:
+            return ""
+        return f"{int(sec // 60) + 1} 分钟" if sec >= 60 else "不到 1 分钟"
+
+    def _pet_meeting(self, mins: int):
+        """会议模式：隐藏 + 静默，到点自动恢复。"""
+        self._v_meeting.set(True)
+        self._meeting_until = time.time() + mins * 60
+        self._on_pet_menu()
+
+    def _pet_meeting_end(self):
+        self._v_meeting.set(False)
+        self._meeting_until = 0.0
+        self._on_pet_menu()
+
+    def _poll_meeting(self):
         try:
-            m.tk_popup(int(x), int(y))
-        finally:
-            m.grab_release()
-            self._menu_guard_until = time.time() + 0.4
+            if self._v_meeting.get() and self._meeting_until and time.time() >= self._meeting_until:
+                self._pet_meeting_end()         # 到点自动恢复
+        except Exception:
+            pass
+        self.root.after(5000, self._poll_meeting)
+
+    def _on_pet_cfg_set(self, key, value):
+        """桌宠进程自己改了设置（比如点 mini 解锁极简）：同步勾选态并落盘。"""
+        if key == "mini_mode":
+            self._v_mini.set(bool(value))
+            self._on_pet_menu()
 
     def _pet_toggle_visible(self):
         self._v_pet_vis.set(not self._v_pet_vis.get())
@@ -1831,7 +1913,7 @@ class QuoteWidget:
                      activeforeground=TEXT, selectcolor=TEXT)
         pm.add_checkbutton(label="桌宠模块", variable=self._v_pet, command=self._on_pet_menu)
         pm.add_checkbutton(label="显示桌宠", variable=self._v_pet_vis, command=self._on_pet_menu)
-        m.add_cascade(label="桌宠", menu=pm)
+        m.add_cascade(label="桌宠", menu=pm)   # 桌宠被隐藏后从这里（或托盘）唤醒
         m.add_command(label="最小化到托盘", command=self._minimize_to_tray)
         m.add_separator()
         m.add_command(label="退出", command=self._quit)
@@ -2416,6 +2498,11 @@ class QuoteWidget:
             self._prev_lbutton = down_now
             fired = pressed_since or edge
 
+            if fired and self._pet_menu is not None:
+                self._close_pet_menu()                    # 点在别的程序 / 桌面：主动关菜单
+                self._prev_lbutton = False
+                self.root.after(60, self._poll_outside_click)
+                return
             was_viewable = self._was_viewable
             now_viewable = bool(self.root.winfo_viewable())
             self._was_viewable = now_viewable

@@ -15,9 +15,10 @@ from . import ipc
 
 
 class PetClient:
-    def __init__(self, cfg: dict, on_menu=None):
+    def __init__(self, cfg: dict, on_menu=None, on_cfg_set=None):
         self.cfg = cfg
         self.on_menu = on_menu
+        self.on_cfg_set = on_cfg_set      # 桌宠进程改了设置（比如点 mini 解锁极简）时回调主程序
         self.mini = 0
         self._char = [0.0, 0.0, 0.0, 0.0]
         self._server = ipc.Server()
@@ -50,6 +51,8 @@ class PetClient:
                 self.mini = 1 if msg.get("mini") else 0
             elif k == "menu" and self.on_menu is not None:
                 self.on_menu(int(msg.get("x", 0)), int(msg.get("y", 0)))
+            elif k == "cfg_set" and self.on_cfg_set is not None:
+                self.on_cfg_set(msg.get("key"), msg.get("value"))
 
     # ------------------------------------------------ 主程序调用
     def emit(self, type, message="", symbol="", level="info", **data):
@@ -62,6 +65,10 @@ class PetClient:
     def hit(self, x: int, y: int) -> bool:
         l, t, w, h = self._char
         return w > 0 and l <= x <= l + w and t <= y <= t + h
+
+    def set_input(self, on: bool):
+        """菜单开着时关掉桌宠的鼠标响应（点桌面关菜单不该触发它的交互）。"""
+        self._server.send({"t": "ctrl", "c": "input", "v": bool(on)})
 
     def show(self):
         self._server.send({"t": "ctrl", "c": "show"})

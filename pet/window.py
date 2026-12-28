@@ -33,10 +33,11 @@ SWP_NOZORDER = 0x0004
 SWP_NOACTIVATE = 0x0010
 SWP_NOCOPYBITS = 0x0100
 
-CW = 264                      # 画布宽（CSS px）
-CHAR_H = 170                  # 角色区高（SVG viewBox 45x45 按高缩放，角色约占 1/3）
-BUBBLE_H = 46                 # 气泡区高（2 行 + 内边距 + 尾巴）
+CW = 336                      # 画布宽（CSS px）：要放得下原版那种宽气泡
+CHAR_H = 178                  # 角色区高（SVG viewBox 45x45 按高缩放，角色约占 1/3）
+BUBBLE_H = 50                 # 气泡区高（2 行 + 内边距 + 尾巴）
 GAP = 6
+TOP_PAD = 22                  # 头顶留白：问号 / 金星往上溢时不被窗口上沿裁掉
 EYE_LERP = 0.5
 
 
@@ -80,13 +81,22 @@ class _Api:
 
 
 class PetWindow:
-    def __init__(self, cfg: dict, pet, on_geometry=None, on_menu=None, on_hello=None, on_debug=None):
+    def __init__(self, cfg: dict, pet, on_geometry=None, on_menu=None, on_hello=None,
+                 on_debug=None, on_cfg_set=None):
         self.cfg, self.pet = cfg, pet
         self.on_geometry, self.on_menu, self.on_hello = on_geometry, on_menu, on_hello
-        self.on_debug = on_debug
+        self.on_debug, self.on_cfg_set = on_debug, on_cfg_set
         self.k = dpi_scale()               # 只给 SpinWatch 的像素阈值用
         self.mini = 0
-        self._mini_pending = None          # 刚进 mini：等 JS 量到新帧的命中矩形再贴边
+        self._mini_pending = None          # 刚进 mini：等 JS 量到新帧的命中矩形再算落点
+        self._pre_mini_pos = None          # 进 mini 前的窗口坐标（解锁时滑回这里）
+        self._mini_anim = None             # 平移动画 {x0,y0,x1,y1,t0,dur}
+        self._peek = False                 # mini 探头中（招手 + 眨眼）
+        self._peek_block = False           # 这次悬停已经缩回去了，不再探头
+        self._peek_until = 0.0
+        self._cursor = (0, 0)
+        self._last_cursor = None
+        self._last_move_t = -99.0          # 上次鼠标移动的时刻
         self._web = None
         self._hwnd = None
         self._pos = [0, 0]
@@ -101,6 +111,7 @@ class PetWindow:
         self._pupil = [0.0, 0.0]
         self._spin = SpinWatch(cfg, self.k)
         self._press_win = [0, 0]
+        self._input_on = True              # 菜单开着时主程序会关掉（点桌面关菜单不算交互）
         self._dbl_until = 0.0
         self._clicks: list[float] = []
         self._art_now = ""
@@ -152,7 +163,7 @@ class PetWindow:
             svg = (self._asset_dir() / name).read_text(encoding="utf-8")
             tpl.append(f'<template id="sv-{name[:-4]}">{svg}</template>')
         return f"""<!doctype html><html><head><meta charset="utf-8">
-<style>body{{--char-h:{CHAR_H}px}}{css}</style></head><body>
+<style>body{{--char-h:{CHAR_H}px;--top-pad:{TOP_PAD}px}}{css}</style></head><body>
 <div id="wrap"><div id="stage"></div>
 <div id="bubble"><div class="body" id="bubble-body"></div><div class="pin" id="bubble-pin">📌</div></div></div>
 {''.join(tpl)}
@@ -164,7 +175,8 @@ class PetWindow:
         import webview
         self._web = webview.create_window(
             self._web_title, html=self._build_html(),
-            width=CW + self._nc[0], height=CHAR_H + GAP + BUBBLE_H + self._nc[1], x=200, y=200,
+            width=CW + self._nc[0], height=TOP_PAD + CHAR_H + GAP + BUBBLE_H + self._nc[1],
+            x=200, y=200,
             frameless=True, transparent=True, on_top=True, js_api=self._api)
 
     # ------------------------------------------------ 位置
@@ -227,9 +239,11 @@ class PetWindow:
             l, t, ww, hh = self._rect()
             self._scale = ww / self._inner[0]                # 实测 CSS→设备比例（= dpr）
             self._pos = [l, t]
-        if self._mini_pending and self._hit_css[2] > 0:      # 新帧量到了，按 offsetRatio 贴边
+        if self._mini_pending and self._hit_css[2] > 0:      # 新帧量到了，开始平移贴边
             side, self._mini_pending = self._mini_pending, None
-            self._place_mini(side)
+            tgt = self._mini_target(side)
+            if tgt:
+                self._slide_to(*tgt, self.cfg["theme"]["mini"].get("slide_sec", 0.35))
         self._apply_region()
         self._report_geom()
 
@@ -259,6 +273,8 @@ class PetWindow:
                            "hit": self.hit_rect(), "st": self._snap()})
 
     def _on_press(self, x, y):
+        if not self._input_on:
+            return
         self._sync_pos()
         self._press_win = list(self._pos)
         now = time.time()
@@ -275,7 +291,7 @@ class PetWindow:
             self._report_geom()
 
     def _on_drag(self, x, y, sx, sy):
-        if not self.pet.dragging:
+        if not self._input_on or not self.pet.dragging or self.mini:      # 吸附态不跟着拖（点一下才解锁）
             return
         self._end_stuck_drag()
         if not self.pet.dragging:
@@ -285,18 +301,20 @@ class PetWindow:
         self._report_geom()
 
     def _on_release(self, x, y, moved):
+        if not self._input_on:
+            return
         self.pet.dragging = False
         self._apply_region()
-        if moved:
-            self._snap_edge()
-        elif self.mini:
-            self._exit_mini()
-        elif len(self._clicks) >= 3:              # 1.5 秒内连点三次：烦了
-            self._clicks.clear()
-            self.pet.react("annoyed")
-        elif time.time() > self._dbl_until:       # 双击的第二下不重复处理
-            self._click_react(x)
-            self.pet.toggle_bubble()
+        if self.mini:
+            if not moved:                          # 点 mini → 解锁极简，滑回原位
+                self._exit_mini(unlock=True)
+        elif not moved:                            # 普通态拖到边缘不再自动吸附
+            if len(self._clicks) >= 3:             # 1.5 秒内连点三次：烦了
+                self._clicks.clear()
+                self.pet.react("annoyed")
+            elif time.time() > self._dbl_until:    # 双击的第二下不重复处理
+                self._click_react(x)
+                self.pet.toggle_bubble()
         self._report_geom()
 
     def _click_react(self, x):
@@ -306,14 +324,17 @@ class PetWindow:
         self.pet.react("click_left" if x * self._scale < mid else "click_right")
 
     def _on_double(self, x, y):
+        if not self._input_on:
+            return
         self.pet.react("double")
         self._dbl_until = time.time() + 0.4
 
     def _on_pin(self):
-        self.pet.toggle_pin()
+        if self._input_on:
+            self.pet.toggle_pin()
 
     def _on_menu(self, x, y):
-        if self.on_menu:
+        if self.on_menu:                     # 右键要一直上报：菜单开着时再右键 = 关菜单
             self.on_menu(int(x * self._scale), int(y * self._scale))   # JS 给的是 CSS px
 
     # ------------------------------------------------ 状态循环（func 线程）
@@ -326,12 +347,13 @@ class PetWindow:
             getattr(self, name)(*args)
 
     def _apply_region(self):
-        """窗口只在有内容的地方接收鼠标：透明留白不能挡住后面的程序（矩形命中，同原版）。"""
+        """渲染区域 = SVG 元素框 + 余量（问号 / 金星 / 配件 / 招手这些外溢动画不能被裁），
+        气泡可见时再加上气泡。命中矩形仍然是实际内容包围盒（hit_rect），两者分开。"""
         if self._hwnd is None or not self._ready:
             return
         l, t, ww, hh = self._rect()
-        pad = int(12 * self._scale)
-        boxes = [self.hit_rect()]
+        pad = int(18 * self._scale)
+        boxes = [self.geom_win()]                   # SVG 元素框（含 viewBox 里的动画外溢）
         if self.pet.bubble_visible and not self.mini:
             boxes.append(self._dev(self._bubble_css))
         if self.pet.dragging:                      # 拖拽时给整窗，不然鼠标一快就丢事件
@@ -366,8 +388,22 @@ class PetWindow:
 
     def loop_tick(self, t: float) -> None:
         self._end_stuck_drag()
+        self._poll_cursor(t)
+        self._tick_mini(t)
+        self._tick_peek(t)
         self._track_eyes(t)
         self._push(t)
+
+    def _poll_cursor(self, t: float) -> None:
+        """记录鼠标位置；动了就通知状态机打断自动表情（随机 idle / 彩蛋 / 打盹）。"""
+        pt = wintypes.POINT()
+        user32.GetCursorPos(ctypes.byref(pt))
+        cur = (pt.x, pt.y)
+        if self._last_cursor is not None and cur != self._last_cursor:
+            self._last_move_t = t
+            self.pet.mouse_moved(t)
+        self._last_cursor = cur
+        self._cursor = cur
 
     def _track_eyes(self, t: float) -> None:
         """眼睛跟随：偏移量是 SVG 用户坐标（原版 maxOffset 3），不是屏幕像素。"""
@@ -397,37 +433,65 @@ class PetWindow:
     def _snap(self):
         p, t = self.pet, time.time()
         return [p.state, p.idle_idx, bool(p.mini), bool(p.dragging), p.bubble or "",
-                bool(p.bubble_visible), bool(p.pinned), t < p.react_until, t < p.dizzy_until, p.drowsy]
+                bool(p.bubble_visible), bool(p.pinned), t < p.react_until, t < p.dizzy_until,
+                p.drowsy, bool(self._peek), bool(self._mini_anim), self._art_now,
+                round(t - self._last_move_t, 1)]
+
+    def _mini_art(self, t: float) -> str:
+        """吸附态造型：默认「伸手 idle」；只有真发了任务事件才切对应表情。"""
+        fr, p = self.cfg["theme"]["mini"]["frames"], self.pet
+        if self._mini_anim and self.mini and self._pre_mini_pos is not None and not self._peek:
+            return fr.get("enter") or fr["idle"]              # 滑向边缘 / 滑回原位时
+        if self._peek:
+            return fr.get("peek") or fr["idle"]               # 探头：招手 + 眨眼
+        if t - self._last_move_t < float(self.cfg.get("move_hold_sec") or 1.2):
+            return fr["idle"]                                 # 鼠标在动：保持跟随
+        if p.state == "sleeping" or p.drowsy:
+            return fr.get("sleeping") or fr["idle"]
+        if p.state in ("approval", "error"):
+            return fr.get("alert") or fr["idle"]
+        if p.state == "success":
+            return fr.get("happy") or fr["idle"]
+        if p.busy_level > 0 and p.state in ("thinking", "working", "editing"):
+            return fr.get("working") or fr["idle"]
+        return fr["idle"]
 
     def _art(self, t: float) -> tuple[str, bool]:
         """当前该显示哪个 SVG、要不要镜像（原版 idle-bubble 靠右时翻转）。"""
         th, p = self.cfg["theme"], self.pet
-        fr = th["mini"]["frames"] if self.mini else th["frames"]
+        if self.mini:
+            return self._mini_art(t), False
+        fr = th["frames"]
         if t < p.dizzy_until:
             return fr.get("dizzy") or fr["idle"], False
         if p.dragging:
             return fr.get("drag") or fr["idle"], False
-        if p.stage:                                   # 睡眠过渡：哈欠 / 倒下 / 醒来（压过点击反应）
+        if p.stage:                                   # 睡眠过渡：哈欠 / 倒下 / 醒来
             return fr.get(p.stage) or fr["idle"], False
-        if t < p.react_until and not self.mini:       # 原版 reactions
+        if t < p.react_until:                          # 原版 reactions
             r = th["reactions"].get(p.react_kind) or {}
             files = r.get("files") or []
             if files:                                  # 双击有两张：按进度换
                 span = max(0.1, p.react_until - p.react_at)
                 i = min(len(files) - 1, int((t - p.react_at) / span * len(files)))
                 return files[i], False
-        if p.drowsy:
-            return fr.get("drowsy") or fr["sleeping"], False
-        if p.egg and p.state == "idle" and not self.mini:      # 彩蛋（idleEasterEggs）
-            return p.egg, False
-        if p.state == "working" and not self.mini:             # 原版 workingTiers
+        if p.state == "working":                       # 原版 workingTiers
             for tier in th.get("working_tiers") or []:
                 if p.busy_level >= tier["min"]:
                     return tier["file"], False
-        if p.state == "idle" and p.idle_idx and not self.mini:
+        # 自动表情（随机 idle / 彩蛋 / 打盹）：鼠标在动时不切，正在播的也打断回 follow
+        auto, mirror = None, False
+        if p.drowsy:
+            auto = fr.get("drowsy") or fr["sleeping"]
+        elif p.egg:
+            auto = p.egg
+        elif p.state == "idle" and p.idle_idx:
             a = (th.get("idle_animations") or [])[p.idle_idx - 1]
+            auto = a["file"]
             mirror = bool(a.get("mirror_on_right")) and self._pos[0] > self._screen()[0] / 2
-            return a["file"], mirror
+        if auto:
+            moving = t - self._last_move_t < float(self.cfg.get("move_hold_sec") or 1.2)
+            return (fr["idle"], False) if moving else (auto, mirror)
         return fr.get(p.state) or fr["idle"], False
 
     def _push(self, t: float) -> None:
@@ -442,6 +506,7 @@ class PetWindow:
             return
         self._last_sig = sig
         state = {"art": art, "mirror": mirror, "mini": bool(self.mini), "dragging": p.dragging,
+                 "bubble_mode": self.cfg.get("bubble", "brief"),
                  "pupil": self._pupil,
                  "bubble": p.bubble or ("？" if t < p.react_until else ""),
                  "bubble_visible": p.bubble_visible, "pinned": p.pinned}
@@ -461,51 +526,170 @@ class PetWindow:
                 self.snap_to_nearest_edge()
             else:
                 self._exit_mini()
+        elif c == "input":
+            self._input_on = bool(v)
         elif c == "quit":
             self.close()
 
     def snap_to_nearest_edge(self):
-        sw = self._screen()[0]
-        self._enter_mini(1 if self._pos[0] < sw / 2 else 2)
+        """极简只由菜单开关控制：滑到离当前位置更近的那一边。"""
+        self._enter_mini()
 
-    def _snap_edge(self):
+    def _enter_mini(self, side=None):
+        """极简：从当前位置平滑滑到更近的一边（不缩放），贴边后换成 mini 造型。"""
+        if self.mini:
+            return
         sw = self._screen()[0]
-        ww = self._rect()[2]
-        near = self.cfg["edge_snap"] * self._scale
-        if self._pos[0] <= near:
-            self._enter_mini(1)
-        elif self._pos[0] + ww >= sw - near:
-            self._enter_mini(2)
-        elif self.cfg.get("mini_mode"):
-            self.snap_to_nearest_edge()
-        elif self.mini:
-            self._exit_mini()
-
-    def _enter_mini(self, side):
-        """贴边 mini（原版 miniMode）：同一尺寸裁切，不缩放；等新帧的命中矩形回来再定位。"""
+        if side is None:
+            side = 1 if self._pos[0] + self._rect()[2] / 2 < sw / 2 else 2
+        self._pre_mini_pos = list(self._pos)           # 解锁时滑回这里
         self.mini, self.pet.mini = side, True
-        self._mini_pending = side
+        self._peek = self._peek_block = False
+        self._mini_pending = side                      # 等 mini 帧的命中矩形回来再算落点
         self._last_sig = None
         self._report_geom()
 
-    def _place_mini(self, side):
-        """把角色的 offset_ratio 部分推出屏幕（窗口不缩：Win32 会把窗口夹在 200x100）。"""
+    def _mini_target(self, side: int, reveal: float | None = None):
+        """mini 的窗口落点：把角色的 ratio 部分推出屏幕（同一尺寸裁切，窗口不缩）。"""
         l, t, ww, hh = self._rect()
         hx, hy, hw, hh2 = self.hit_rect()
         if hw <= 0:
-            return
-        hide = hw * self.cfg["theme"]["mini"]["offset_ratio"]
+            return None
+        m = self.cfg["theme"]["mini"]
+        hide = hw * (m["offset_ratio"] if reveal is None else reveal)
         sw = self._screen()[0]
         x = -hide - (hx - l) if side == 1 else sw + hide - hw - (hx - l)
-        self._place(x, t)
+        return int(x), t
 
-    def _exit_mini(self):
-        self.mini, self.pet.mini = 0, False
-        self._mini_pending = None
-        sw = self._screen()[0]
-        ww = self._rect()[2]
-        self._place(max(0, min(self._pos[0], sw - ww)), self._pos[1])
+    def _slide_to(self, x: int, y: int, sec: float) -> None:
+        self._mini_anim = {"x0": self._pos[0], "y0": self._pos[1], "x1": int(x), "y1": int(y),
+                           "t0": time.time(), "dur": max(0.05, float(sec))}
+
+    def _tick_mini(self, t: float) -> None:
+        a = self._mini_anim
+        if not a:
+            return
+        k = min(1.0, (t - a["t0"]) / a["dur"])
+        e = 1.0 - (1.0 - k) ** 3                       # ease-out
+        self._place(a["x0"] + (a["x1"] - a["x0"]) * e, a["y0"] + (a["y1"] - a["y0"]) * e)
+        if k >= 1.0:
+            self._mini_anim = None
+            self._last_sig = None                      # 动画结束 → 换回稳态造型
+
+    def _tick_peek(self, t: float) -> None:
+        """mini 探头：鼠标靠近就探出来一大截（招手 + 眨眼）；没点就缩回吸附态。"""
+        if not self.mini or self._mini_anim or not self._ready:
+            return
+        m = self.cfg["theme"]["mini"]
+        hx, hy, hw, hh = self.hit_rect()
+        cx, cy = self._cursor
+        near = (hx - 140 <= cx <= hx + hw + 140 and hy - 140 <= cy <= hy + hh + 140)
+        if not near:
+            self._peek_block = False                  # 离开后下次还能再探头
+        if self._peek:
+            if near and t < self._peek_until:
+                return                                # 还在探头
+            self._peek = False
+            self._peek_block = near                   # 悬着没点 → 这次悬停不再探头
+            tgt = self._mini_target(self.mini)
+            if tgt:
+                self._slide_to(*tgt, m.get("peek_slide_sec", 0.25))
+            self._last_sig = None
+            return
+        if not near or self._peek_block:
+            return
+        self._peek = True
+        self._peek_until = t + float(m.get("peek_sec", 4.0))
+        tgt = self._mini_target(self.mini, reveal=float(m.get("peek_reveal", 0.12)))
+        if tgt:
+            self._slide_to(*tgt, m.get("peek_slide_sec", 0.25))
         self._last_sig = None
+
+    def _enter_mini(self, side=None):
+        """极简：从当前位置平滑滑到更近的一边（不缩放），贴边后换成 mini 造型。"""
+        if self.mini:
+            return
+        sw = self._screen()[0]
+        if side is None:
+            side = 1 if self._pos[0] + self._rect()[2] / 2 < sw / 2 else 2
+        self._pre_mini_pos = list(self._pos)           # 解锁时滑回这里
+        self.mini, self.pet.mini = side, True
+        self._peek = self._peek_block = False
+        self._mini_pending = side                      # 等 mini 帧的命中矩形回来再算落点
+        self._last_sig = None
+        self._report_geom()
+
+    def _mini_target(self, side: int, reveal: float | None = None):
+        """mini 的窗口落点：把角色的 ratio 部分推出屏幕（同一尺寸裁切，窗口不缩）。"""
+        l, t, ww, hh = self._rect()
+        hx, hy, hw, hh2 = self.hit_rect()
+        if hw <= 0:
+            return None
+        m = self.cfg["theme"]["mini"]
+        hide = hw * (m["offset_ratio"] if reveal is None else reveal)
+        sw = self._screen()[0]
+        x = -hide - (hx - l) if side == 1 else sw + hide - hw - (hx - l)
+        return int(x), t
+
+    def _slide_to(self, x: int, y: int, sec: float) -> None:
+        self._mini_anim = {"x0": self._pos[0], "y0": self._pos[1], "x1": int(x), "y1": int(y),
+                           "t0": time.time(), "dur": max(0.05, float(sec))}
+
+    def _tick_mini(self, t: float) -> None:
+        a = self._mini_anim
+        if not a:
+            return
+        k = min(1.0, (t - a["t0"]) / a["dur"])
+        e = 1.0 - (1.0 - k) ** 3                       # ease-out
+        self._place(a["x0"] + (a["x1"] - a["x0"]) * e, a["y0"] + (a["y1"] - a["y0"]) * e)
+        if k >= 1.0:
+            self._mini_anim = None
+            self._last_sig = None                      # 动画结束 → 换回稳态造型
+
+    def _tick_peek(self, t: float) -> None:
+        """mini 探头：鼠标靠近就探出来一大截（招手 + 眨眼）；没点就缩回吸附态。"""
+        if not self.mini or self._mini_anim or not self._ready:
+            return
+        m = self.cfg["theme"]["mini"]
+        hx, hy, hw, hh = self.hit_rect()
+        cx, cy = self._cursor
+        near = (hx - 140 <= cx <= hx + hw + 140 and hy - 140 <= cy <= hy + hh + 140)
+        if not near:
+            self._peek_block = False                  # 离开后下次还能再探头
+        if self._peek and (not near or t >= self._peek_until):
+            self._peek = not near and False or False
+            self._peek = False
+            self._peek_block = near                   # 悬着没点 → 这次悬停不再探头
+            tgt = self._mini_target(self.mini)
+            if tgt:
+                self._slide_to(*tgt, m.get("peek_slide_sec", 0.25))
+            self._last_sig = None
+            return
+        if self._peek or self._peek_block or not near:
+            return
+        self._peek = True
+        self._peek_until = t + float(m.get("peek_sec", 4.0))
+        tgt = self._mini_target(self.mini, reveal=float(m.get("peek_reveal", 0.12)))
+        if tgt:
+            self._slide_to(*tgt, m.get("peek_slide_sec", 0.25))
+        self._last_sig = None
+
+    def _exit_mini(self, unlock: bool = False):
+        """退出极简：滑回开启极简前的位置，恢复完整角色；unlock 时让主程序取消勾选并落盘。"""
+        if not self.mini:
+            return
+        self.mini, self.pet.mini = 0, False
+        self._peek = self._peek_block = False
+        self._mini_pending = None
+        self.pet.hide_bubble()                      # 展开后不留气泡残留
+        back, self._pre_mini_pos = self._pre_mini_pos, None
+        if not back:
+            sw, ww = self._screen()[0], self._rect()[2]
+            back = [max(0, min(self._pos[0], sw - ww)), self._pos[1]]
+        self._slide_to(back[0], back[1], 0.25)
+        self._last_sig = None
+        if unlock and self.on_cfg_set:
+            self.on_cfg_set("mini_mode", False)
         self._report_geom()
 
     def show(self):

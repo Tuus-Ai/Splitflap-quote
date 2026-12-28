@@ -52,8 +52,9 @@ def _loop(win, ipc, bus, pet):
     gone_at = None                                     # 主程序没了（连接 EOF）→ 几秒后自己退出，别留孤儿
     # create_window 的尺寸在 frameless+transparent 下不可靠，start 后强制尺寸/位置
     from .window import CW, CHAR_H, GAP, BUBBLE_H
-    if not (pet.cfg.get("visible") and not pet.cfg.get("meeting")):
-        win.hide()
+    win.hide()                                        # 页面没就绪前别露白底
+    shown = False
+    show_deadline = time.time() + 2.5                 # 兜底：页面迟迟不报 ready 也得显示出来
     if pet.cfg.get("mini_mode"):
         win.snap_to_nearest_edge()
     while True:
@@ -72,6 +73,10 @@ def _loop(win, ipc, bus, pet):
                 win.ctrl(msg.get("c"), msg.get("v"))
                 if msg.get("c") == "quit":
                     return
+        if not shown and (win._ready or time.time() >= show_deadline):
+            shown = True                             # JS 报 ready（或兜底到点）再按配置显示
+            if pet.cfg.get("visible") and not pet.cfg.get("meeting"):
+                win.show()
         for ev in bus.drain():
             pet.feed(ev, t)
         win.drain_api()
@@ -110,6 +115,11 @@ def run_worker(port: int) -> int:
     import webview
     settings = _read_settings()
     cfg = pet_config.load(settings.get("pet"))
+    try:                                        # 原版导出的动画覆盖（桌面上的 clawd-animation-overrides-*.json）
+        from .overrides import apply as apply_overrides
+        override_notes = apply_overrides(cfg, cfg.get("anim_overrides_file", ""))
+    except Exception:
+        override_notes = []
     bus = EventBus()
     bus.active = True
     pet = PetState(cfg)
@@ -117,8 +127,9 @@ def run_worker(port: int) -> int:
     win = PetWindow(cfg, pet,
                     on_geometry=lambda c, e, m: ipc.send({"t": "geom", "char": c, "eyes": e, "mini": m}),
                     on_menu=lambda x, y: ipc.send({"t": "menu", "x": x, "y": y}),
-                    on_hello=lambda: ipc.send({"t": "hello"}),
-                    on_debug=lambda d: ipc.send({"t": "dbg", **d}))
+                    on_hello=lambda: ipc.send({"t": "hello", "overrides": override_notes}),
+                    on_debug=lambda d: ipc.send({"t": "dbg", **d}),
+                    on_cfg_set=lambda k, v: ipc.send({"t": "cfg_set", "key": k, "value": v}))
     win.create()
     sink = None
     if cfg.get("sink_port"):

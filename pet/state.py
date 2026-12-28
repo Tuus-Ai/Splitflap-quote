@@ -106,6 +106,15 @@ class PetState:
             self._idle_since = t
             self.drowsy = False
 
+    def mouse_moved(self, t: float) -> None:
+        """鼠标在动：打断自动表情（随机 idle / 彩蛋），打盹计时重来，眼睛保持跟随。"""
+        if self.idle_idx or self.egg:
+            self.idle_idx = 0
+            self.egg = ""
+            self.idle_next = t + float(self.cfg.get("idle_gap") or 10.0)
+        if self.state == "idle" and self.base == "idle" and not self.drowsy and not self.stage:
+            self._idle_since = t              # 移动期间不打盹
+
     def react(self, kind: str = "double", now: float | None = None) -> None:
         """点击 / 双击 / 连点反馈（原版 reactions）：只换画面和气泡，不改状态。"""
         t = time.time() if now is None else now

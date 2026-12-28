@@ -78,6 +78,8 @@ function applyEye(p) {
 function setBubble(s) {
   var show = s.bubble_visible && s.bubble && !s.mini && !s.dragging;
   els.bubble.classList.toggle('show', !!show);
+  els.bubble.classList.toggle('brief', s.bubble_mode !== 'detail');   // 固定宽度：简略 1 行 / 详细 2 行
+  els.bubble.classList.toggle('detail', s.bubble_mode === 'detail');
   els.bubble.classList.toggle('pinned', !!s.pinned);
   els.pin.classList.toggle('pinned', !!s.pinned);
   if (show) els.bubbleBody.textContent = s.bubble;
