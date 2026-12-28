@@ -96,6 +96,16 @@ def _loop(win, ipc, bus, pet):
         time.sleep(0.03)
 
 
+def _loop_safe(win, ipc, bus, pet):
+    """循环要是崩了，窗口不能留着变孤儿：关掉窗口让进程退出。"""
+    try:
+        _loop(win, ipc, bus, pet)
+    except Exception:
+        import traceback
+        traceback.print_exc()
+        win.close()
+
+
 def run_worker(port: int) -> int:
     import webview
     settings = _read_settings()
@@ -117,7 +127,7 @@ def run_worker(port: int) -> int:
             sink = sink_start(bus, cfg["sink_port"])
         except Exception:
             sink = None
-    webview.start(_loop, (win, ipc, bus, pet))
+    webview.start(_loop_safe, (win, ipc, bus, pet))
     if sink is not None:
         sink.shutdown()
     ipc.close()
