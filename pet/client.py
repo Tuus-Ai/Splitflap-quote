@@ -6,6 +6,7 @@
 
 from __future__ import annotations
 
+import os
 import subprocess
 import sys
 import threading
@@ -28,11 +29,27 @@ class PetClient:
         self._start_worker()
         threading.Thread(target=self._recv_loop, daemon=True).start()
 
+    def _kill_stale_workers(self):
+        """清理同 exe 的旧 worker（--pet-worker 是本项目独有，父进程不是我的都算旧的）。"""
+        try:
+            me = os.getpid()
+            subprocess.run(
+                ["powershell", "-NoProfile", "-Command",
+                 "Get-CimInstance Win32_Process | Where-Object { "
+                 "$_.CommandLine -like '*--pet-worker*' -and $_.ParentProcessId -ne " + str(me) + " } | "
+                 "ForEach-Object { Stop-Process -Id $_.ProcessId -Force }"],
+                capture_output=True, timeout=10)
+        except Exception:
+            pass
+
     def _start_worker(self):
+        self._kill_stale_workers()
         if getattr(sys, "frozen", False):
-            cmd = [sys.executable, "--pet-worker", "--pet-port", str(self._server._port)]
+            cmd = [sys.executable, "--pet-worker", "--pet-port", str(self._server._port),
+                   "--pet-parent-pid", str(os.getpid())]
         else:
-            cmd = [sys.executable, sys.argv[0], "--pet-worker", "--pet-port", str(self._server._port)]
+            cmd = [sys.executable, sys.argv[0], "--pet-worker", "--pet-port", str(self._server._port),
+                   "--pet-parent-pid", str(os.getpid())]
         try:
             self._proc = subprocess.Popen(cmd, stdin=subprocess.DEVNULL,
                                           stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
@@ -40,19 +57,28 @@ class PetClient:
             self._proc = None
 
     def _recv_loop(self):
+        restarts = 0
+        next_restart = 0.0
         while self._running:
             msg = self._server.recv()
-            if msg is None:
-                time.sleep(0.03)
+            if msg is not None:
+                k = msg.get("t")
+                if k == "geom":
+                    self._char = list(msg.get("char") or [0, 0, 0, 0])
+                    self.mini = 1 if msg.get("mini") else 0
+                elif k == "menu" and self.on_menu is not None:
+                    self.on_menu(int(msg.get("x", 0)), int(msg.get("y", 0)))
+                elif k == "cfg_set" and self.on_cfg_set is not None:
+                    self.on_cfg_set(msg.get("key"), msg.get("value"))
                 continue
-            k = msg.get("t")
-            if k == "geom":
-                self._char = list(msg.get("char") or [0, 0, 0, 0])
-                self.mini = 1 if msg.get("mini") else 0
-            elif k == "menu" and self.on_menu is not None:
-                self.on_menu(int(msg.get("x", 0)), int(msg.get("y", 0)))
-            elif k == "cfg_set" and self.on_cfg_set is not None:
-                self.on_cfg_set(msg.get("key"), msg.get("value"))
+            # worker 意外死了 → 重启（连续崩 3 次就不再折腾，桌宠没了主程序照跑）
+            # 正在关（_running=False）就别再拉新 worker，否则会留孤儿
+            if (self._running and self._proc is not None and self._proc.poll() is not None
+                    and restarts < 3 and time.time() >= next_restart):
+                restarts += 1
+                next_restart = time.time() + 2.0
+                self._start_worker()
+            time.sleep(0.05)
 
     # ------------------------------------------------ 主程序调用
     def emit(self, type, message="", symbol="", level="info", **data):
@@ -83,13 +109,20 @@ class PetClient:
         self._server.send({"t": "ctrl", "c": "mini", "v": False})
 
     def close(self):
+        """退出：先让 worker 自己退，带超时；不退再 terminate / kill，别留孤儿。"""
         self._running = False
         self._server.send({"t": "ctrl", "c": "quit"})
-        time.sleep(0.2)
         if self._proc is not None:
             try:
-                self._proc.terminate()
-            except OSError:
-                pass
+                self._proc.wait(timeout=2.0)             # 等它正常退出
+            except subprocess.TimeoutExpired:
+                try:
+                    self._proc.terminate()
+                    self._proc.wait(timeout=1.0)
+                except (subprocess.TimeoutExpired, OSError):
+                    try:
+                        self._proc.kill()
+                    except OSError:
+                        pass
             self._proc = None
         self._server.stop()

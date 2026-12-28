@@ -18,6 +18,28 @@ from .state import PetState
 from .window import PetWindow
 
 user32 = ctypes.windll.user32
+kernel32 = ctypes.windll.kernel32
+kernel32.OpenProcess.restype = ctypes.c_void_p                 # 不设 restype 会按 32 位 int 截断句柄
+kernel32.OpenProcess.argtypes = [ctypes.c_uint32, ctypes.c_bool, ctypes.c_uint32]
+kernel32.GetExitCodeProcess.restype = ctypes.c_bool
+kernel32.GetExitCodeProcess.argtypes = [ctypes.c_void_p, ctypes.POINTER(ctypes.c_ulong)]
+kernel32.CloseHandle.argtypes = [ctypes.c_void_p]
+
+
+def _parent_alive(pid: int) -> bool:
+    """父进程还在不在（0 = 没传 / 查不到就当真）。STILL_ACTIVE=259。"""
+    if not pid:
+        return True
+    try:
+        h = kernel32.OpenProcess(0x1000, False, pid)   # PROCESS_QUERY_LIMITED_INFORMATION
+        if not h:
+            return False
+        code = ctypes.c_ulong()
+        kernel32.GetExitCodeProcess(h, ctypes.byref(code))
+        kernel32.CloseHandle(h)
+        return code.value == 259
+    except Exception:
+        return True
 
 
 def _read_settings() -> dict:
@@ -48,8 +70,9 @@ def _apply_cfg(pet, win, cfg: dict) -> None:
         win._exit_mini()
 
 
-def _loop(win, ipc, bus, pet):
+def _loop(win, ipc, bus, pet, parent_pid=0):
     gone_at = None                                     # 主程序没了（连接 EOF）→ 几秒后自己退出，别留孤儿
+    last_parent_check = 0.0
     # create_window 的尺寸在 frameless+transparent 下不可靠，start 后强制尺寸/位置
     from .window import CW, CHAR_H, GAP, BUBBLE_H
     win.hide()                                        # 页面没就绪前别露白底
@@ -98,20 +121,25 @@ def _loop(win, ipc, bus, pet):
                 return
         else:
             gone_at = None
+        if t - last_parent_check >= 1.0:               # 兜底：父进程没了也退（不依赖 socket EOF）
+            last_parent_check = t
+            if not _parent_alive(parent_pid):
+                win.close()
+                return
         time.sleep(0.03)
 
 
-def _loop_safe(win, ipc, bus, pet):
+def _loop_safe(win, ipc, bus, pet, parent_pid=0):
     """循环要是崩了，窗口不能留着变孤儿：关掉窗口让进程退出。"""
     try:
-        _loop(win, ipc, bus, pet)
+        _loop(win, ipc, bus, pet, parent_pid)
     except Exception:
         import traceback
         traceback.print_exc()
         win.close()
 
 
-def run_worker(port: int) -> int:
+def run_worker(port: int, parent_pid: int = 0) -> int:
     import webview
     settings = _read_settings()
     cfg = pet_config.load(settings.get("pet"))
@@ -138,7 +166,7 @@ def run_worker(port: int) -> int:
             sink = sink_start(bus, cfg["sink_port"])
         except Exception:
             sink = None
-    webview.start(_loop_safe, (win, ipc, bus, pet))
+    webview.start(_loop_safe, (win, ipc, bus, pet, parent_pid))
     if sink is not None:
         sink.shutdown()
     ipc.close()

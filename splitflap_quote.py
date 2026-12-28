@@ -2528,9 +2528,10 @@ class QuoteWidget:
         self.root.after(60, self._poll_outside_click)
 
     def _poll_show(self):
-        """轮询单实例信号：另一个双击的进程写了 instance.show → 展开并前置。"""
-        flag = _cfg_dir() / "instance.show"
+        """轮询单实例信号：另一个进程写了 instance.show → 展开并前置；
+        写了 instance.pet-wake → 唤醒被隐藏的桌宠。"""
         try:
+            flag = _cfg_dir() / "instance.show"
             if flag.exists():
                 flag.unlink()
                 if self.shrunk:
@@ -2539,6 +2540,12 @@ class QuoteWidget:
                 self.root.lift()
                 self.root.attributes("-topmost", True)
                 self.root.focus_force()
+            wake = _cfg_dir() / "instance.pet-wake"
+            if wake.exists():
+                wake.unlink()
+                if self._pet is not None and not self._v_pet_vis.get():
+                    self._v_pet_vis.set(True)
+                    self._on_pet_menu()               # 唤醒桌宠（显示 + 落盘）
         except Exception:
             pass
         self.root.after(400, self._poll_show)
@@ -3766,11 +3773,12 @@ def main() -> int:
     ap.add_argument("--debug", action="store_true", help="打印渲染诊断信息")
     ap.add_argument("--pet-worker", action="store_true", help=argparse.SUPPRESS)   # 桌宠子进程内部用
     ap.add_argument("--pet-port", type=int, help=argparse.SUPPRESS)
+    ap.add_argument("--pet-parent-pid", type=int, default=0, help=argparse.SUPPRESS)
     args = ap.parse_args()
 
     if args.pet_worker:                       # 桌宠独立进程：pywebview 自己管 DPI，不要设 DPI 感知
         from pet.pet_process import run_worker
-        return run_worker(args.pet_port or 0)
+        return run_worker(args.pet_port or 0, args.pet_parent_pid)
 
     # Windows DPI 感知：必须在建 Tk 窗口之前调用（worker 进程在上面已返回，不走到这里）
     try:
@@ -3803,16 +3811,26 @@ def main() -> int:
             items.append((s, (info or {}).get("name") or s))
         save_watch(items)
 
-    # ---- 单实例：已有一个在跑 → 发信号让它显示/展开，本进程退出 ----
+    # ---- 单实例：已有一个在跑 → 发信号让它显示/唤醒桌宠，本进程退出。
+    # 残留 mutex / 僵尸实例：WaitForSingleObject 返回 WAIT_ABANDONED / WAIT_OBJECT_0 说明
+    # 旧实例已经死了（正好退出），我们直接接管，不卡死。 ----
     kernel32 = ctypes.windll.kernel32
-    _mutex = kernel32.CreateMutexW(None, False, "TuusQuoteWidget_SingleInstance")
-    if kernel32.GetLastError() == 183:            # ERROR_ALREADY_EXISTS
-        try:
-            _cfg_dir().mkdir(parents=True, exist_ok=True)
-            (_cfg_dir() / "instance.show").write_text("show", encoding="utf-8")
-        except Exception:
-            pass
-        return 0
+    kernel32.CreateMutexW.restype = ctypes.c_void_p
+    kernel32.CreateMutexW.argtypes = [ctypes.c_void_p, ctypes.c_bool, ctypes.c_wchar_p]
+    kernel32.WaitForSingleObject.restype = ctypes.c_uint32
+    kernel32.WaitForSingleObject.argtypes = [ctypes.c_void_p, ctypes.c_uint32]
+    _mutex = kernel32.CreateMutexW(None, True, "TuusQuoteWidget_SingleInstance")
+    if kernel32.GetLastError() == 183:            # ERROR_ALREADY_EXISTS：已经有一个
+        rc = kernel32.WaitForSingleObject(_mutex, 0)
+        if rc == 0x00000102:                      # WAIT_TIMEOUT：还活着 → 转发请求，自己退出
+            try:
+                _cfg_dir().mkdir(parents=True, exist_ok=True)
+                (_cfg_dir() / "instance.show").write_text("show", encoding="utf-8")
+                (_cfg_dir() / "instance.pet-wake").write_text("1", encoding="utf-8")
+            except Exception:
+                pass
+            return 0
+        # WAIT_ABANDONED(0x80) / WAIT_OBJECT_0(0)：旧实例死了 / 正好退出 → 我们接管，继续启动
 
     root = tk.Tk()
     root.withdraw()                     # 建完立刻隐藏：避免初始化耗时期间露出 Tk 默认白窗
