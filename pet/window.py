@@ -1,5 +1,7 @@
-"""桌宠窗口（桌宠进程内）：pywebview / WebView2 渲染 SVG + CSS 动画。
+"""桌宠窗口（桌宠进程内）：pywebview / WebView2 渲染原版 SVG。
 
+动画（呼吸 / 眨眼 / 摆臂 / 状态小剧场）都在 SVG 自带的 <style> 里；这里只做三件事：
+按状态换 SVG、用 JS 平移 #eyes-js / #body-js / #shadow-js 做眼睛跟随、量命中矩形。
 不依赖 tkinter；由 pet_process.py 的 func 线程驱动 loop_tick()。状态机 / 事件 / config 复用。
 """
 
@@ -9,8 +11,6 @@ import ctypes
 import json
 import math
 import queue
-import random
-import threading
 import time
 from ctypes import wintypes
 from pathlib import Path
@@ -24,17 +24,20 @@ gdi32.CreateRectRgn.argtypes = [ctypes.c_int] * 4
 gdi32.CombineRgn.argtypes = [ctypes.c_void_p] * 3 + [ctypes.c_int]
 gdi32.DeleteObject.argtypes = [ctypes.c_void_p]
 user32.SetWindowRgn.argtypes = [ctypes.c_void_p, ctypes.c_void_p, ctypes.c_bool]
+user32.SetWindowPos.argtypes = [ctypes.c_void_p, ctypes.c_void_p] + [ctypes.c_int] * 4 + [ctypes.c_uint]
+
 GWL_EXSTYLE = -20
 WS_EX_TOOLWINDOW = 0x00000080
 WS_EX_NOACTIVATE = 0x08000000
+SWP_NOZORDER = 0x0004
+SWP_NOACTIVATE = 0x0010
+SWP_NOCOPYBITS = 0x0100
 
 CW = 264                      # 画布宽（CSS px）
-CHAR_H = 170                  # 角色区高（body 128 + 头顶配件余量）
+CHAR_H = 170                  # 角色区高（SVG viewBox 45x45 按高缩放，角色约占 1/3）
 BUBBLE_H = 46                 # 气泡区高（2 行 + 内边距 + 尾巴）
 GAP = 6
 EYE_LERP = 0.5
-LEAN_LERP = 0.2
-MINI_PEEK = 0.52
 
 
 def dpi_scale() -> float:
@@ -54,8 +57,8 @@ class _Api:
     def on_ready(self):
         self.win._api_q.put(("_on_ready", ()))
 
-    def report_geometry(self, char, eyes, info=None, ink=None, bubble=None):
-        self.win._api_q.put(("_on_geometry", (char, eyes, info, ink, bubble)))
+    def report_geometry(self, char, hit, info=None, bubble=None):
+        self.win._api_q.put(("_on_geometry", (char, hit, info, bubble)))
 
     def on_press(self, x, y):
         self.win._api_q.put(("_on_press", (x, y)))
@@ -81,32 +84,26 @@ class PetWindow:
         self.cfg, self.pet = cfg, pet
         self.on_geometry, self.on_menu, self.on_hello = on_geometry, on_menu, on_hello
         self.on_debug = on_debug
-        self.k = dpi_scale()               # 仅用于 SpinWatch 的像素阈值；坐标换算一律用 _dpr
+        self.k = dpi_scale()               # 只给 SpinWatch 的像素阈值用
         self.mini = 0
+        self._mini_pending = None          # 刚进 mini：等 JS 量到新帧的命中矩形再贴边
         self._web = None
         self._hwnd = None
         self._pos = [0, 0]
         self._ready = False
-        self._char_css = [0.0, 0.0, 0.0, 0.0]
-        self._ink_css = [0.0, 0.0, 0.0, 0.0]     # 实际绘制内容的包围盒（命中用）
+        self._char_css = [0.0, 0.0, 0.0, 0.0]    # SVG 元素矩形（CSS px）
+        self._hit_css = [0.0, 0.0, 0.0, 0.0]     # 命中矩形（CSS px，来自原版 hitBoxes）
         self._bubble_css = [0.0, 0.0, 0.0, 0.0]  # 气泡矩形（可见时）
         self._region_key = None
-        self._eyes_css = [0.0, 0.0]
-        self._screen_css = [0.0, 0.0]        # JS 报的窗口屏幕原点
-        self._dpr = 1.0                    # JS devicePixelRatio（仅供参考）
         self._inner = [0.0, 0.0]           # JS innerWidth/Height（CSS px）
-        self._scale = 1.0                  # 实测 CSS→设备像素比例 = 客户区宽 / innerWidth
-        self._geom_mode = "win"            # win=GetWindowRect + css*scale（实测）；js=screenX+rect*dpr（对照）
+        self._scale = 1.0                  # 实测 CSS→设备像素比例 = 窗口宽 / innerWidth
         self._pupil_f = [0.0, 0.0]
         self._pupil = [0.0, 0.0]
-        self._lean_f = [0.0, 0.0]
-        self._lean = [0.0, 0.0]
-        self._blink_until = 0.0
-        self._next_blink = time.time() + random.uniform(2.0, 4.0)
         self._spin = SpinWatch(cfg, self.k)
-        self._press_pos = (0, 0)
         self._press_win = [0, 0]
         self._dbl_until = 0.0
+        self._clicks: list[float] = []
+        self._art_now = ""
         self._last_sig = None
         self._api_q: queue.Queue = queue.Queue()
         self._api = _Api(self)
@@ -128,21 +125,28 @@ class PetWindow:
         return self._res("assets", "clawd")
 
     def _svg_names(self) -> set:
-        frames = self.cfg["theme"].get("frames") or {}
+        th = self.cfg["theme"]
         names = set()
-        for v in frames.values():
-            if isinstance(v, list):
-                names.update(v)
-            elif v:
+        for v in (th.get("frames") or {}).values():
+            if v:
                 names.add(v)
-        for extra in ("mini", "drag", "react"):
-            if frames.get(extra):
-                names.add(frames[extra])
+        for a in th.get("idle_animations") or []:
+            names.add(a["file"])
+        for r in (th.get("reactions") or {}).values():
+            names.update(r.get("files") or [])
+        for v in ((th.get("mini") or {}).get("frames") or {}).values():
+            if v:
+                names.add(v)
         return {n for n in names if n.endswith(".svg")}
 
     def _build_html(self) -> str:
         css = (self._web_dir() / "pet.css").read_text(encoding="utf-8")
         js = (self._web_dir() / "pet.js").read_text(encoding="utf-8")
+        th = self.cfg["theme"]
+        conf = json.dumps({"eye": th["eye"], "hit_boxes": th["hit_boxes"],
+                           "hit_box_files": th["hit_box_files"],
+                           "wide_hitbox_files": th["wide_hitbox_files"],
+                           "sleeping_hitbox_files": th["sleeping_hitbox_files"]}, ensure_ascii=False)
         tpl = []
         for name in sorted(self._svg_names()):
             svg = (self._asset_dir() / name).read_text(encoding="utf-8")
@@ -152,6 +156,7 @@ class PetWindow:
 <div id="wrap"><div id="stage"></div>
 <div id="bubble"><div class="body" id="bubble-body"></div><div class="pin" id="bubble-pin">📌</div></div></div>
 {''.join(tpl)}
+<script>window.PET = {conf};</script>
 <script>{js}</script></body></html>"""
 
     def create(self) -> None:
@@ -189,35 +194,17 @@ class PetWindow:
         return rc.left, rc.top, rc.right - rc.left, rc.bottom - rc.top
 
     def _place(self, x=None, y=None, w=None, h=None):
-        """MoveWindow 直接设窗口矩形（设备像素），回读校验。None = 保持当前值。"""
+        """直接设窗口矩形（设备像素）。NOCOPYBITS：拖动时别把旧像素拷到新位置（残影）。"""
         l, t, ww, hh = self._rect()
         if self._hwnd is None:
-            return False
+            return
         x = l if x is None else int(x)
         y = t if y is None else int(y)
         w = ww if w is None else int(w)
         h = hh if h is None else int(h)
-        user32.MoveWindow(self._hwnd, x, y, w, h, True)
-        self._sync_pos()
-        l2, t2, w2, h2 = self._rect()
-        return abs(l2 - x) <= 2 and abs(t2 - y) <= 2 and abs(w2 - w) <= 2 and abs(h2 - h) <= 2
-
-    def settle(self, w, h, x=300, y=300):
-        """窗口稳定后（pywebview 自己的初始化布局跑完）再强制尺寸/位置，失败重试。"""
-        for _ in range(8):
-            if self._place(x, y, w, h):
-                return True
-            time.sleep(0.25)
-        return False
-
-    def _setpos(self, x, y):
-        self._place(x, y)
-
-    def _move(self, dx, dy):
-        self._place(dx, dy)
-
-    def _resize(self, w, h):
-        self._place(None, None, w, h)
+        user32.SetWindowPos(self._hwnd, None, x, y, w, h,
+                            SWP_NOZORDER | SWP_NOACTIVATE | SWP_NOCOPYBITS)
+        self._pos = [x, y]
 
     def _screen(self):
         return user32.GetSystemMetrics(0), user32.GetSystemMetrics(1)
@@ -230,19 +217,19 @@ class PetWindow:
         if self.on_hello:
             self.on_hello()
 
-    def _on_geometry(self, char, eyes, info=None, ink=None, bubble=None):
+    def _on_geometry(self, char, hit, info=None, bubble=None):
         self._char_css = list(char)
-        self._ink_css = list(ink) if ink and len(ink) == 4 else list(char)
+        self._hit_css = list(hit) if hit and len(hit) == 4 else list(char)
         self._bubble_css = list(bubble) if bubble and len(bubble) == 4 else [0.0, 0.0, 0.0, 0.0]
-        self._eyes_css = list(eyes)
         if info and len(info) >= 5:
-            self._screen_css = [float(info[0]), float(info[1])]
-            self._dpr = float(info[2]) or 1.0
             self._inner = [float(info[3]), float(info[4])]
         if self._sync_hwnd() is not None and self._inner[0] > 0:
             l, t, ww, hh = self._rect()
-            self._scale = ww / self._inner[0]                # 实测 CSS→设备比例（此窗口为 1.0）
+            self._scale = ww / self._inner[0]                # 实测 CSS→设备比例（= dpr）
             self._pos = [l, t]
+        if self._mini_pending and self._hit_css[2] > 0:      # 新帧量到了，按 offsetRatio 贴边
+            side, self._mini_pending = self._mini_pending, None
+            self._place_mini(side)
         self._apply_region()
         self._report_geom()
 
@@ -255,52 +242,46 @@ class PetWindow:
         return self._dev(self._char_css)
 
     def hit_rect(self):
-        """命中矩形：实际绘制内容（透明留白不算），设备像素。"""
-        return self._dev(self._ink_css)
-
-    def geom_js(self):
-        """对照：JS screenX + rect × dpr。"""
-        d, c = self._dpr, self._char_css
-        return [(self._screen_css[0] + c[0]) * d, (self._screen_css[1] + c[1]) * d, c[2] * d, c[3] * d]
-
-    def geom_py(self):
-        """对照：GetWindowRect + rect × k（k 来自 GetDpiForSystem，DPI-unaware 下是 1.0）。"""
-        c = self._char_css
-        return [self._pos[0] + c[0] * self.k, self._pos[1] + c[1] * self.k, c[2] * self.k, c[3] * self.k]
+        """命中矩形（原版 hitBoxes 映射到屏幕），设备像素。"""
+        return self._dev(self._hit_css)
 
     def _report_geom(self):
         if self.on_geometry is None or not self._ready:
             return
-        char = self.hit_rect() if self._geom_mode == "win" else self.geom_js()
-        s = self._scale if self._geom_mode == "win" else self._dpr
-        eyes = [self.geom_win()[0] + (self._eyes_css[0] - self._char_css[0]) * s,
-                self.geom_win()[1] + (self._eyes_css[1] - self._char_css[1]) * s]
-        self.on_geometry(char, eyes, bool(self.mini))
+        eye = self.cfg["theme"]["eye"]
+        c = self.geom_win()
+        eyes = [c[0] + c[2] * eye["ratio_x"], c[1] + c[3] * eye["ratio_y"]]
+        self.on_geometry(self.hit_rect(), eyes, bool(self.mini))
         if self.on_debug is not None:
-            self.on_debug({"css": self._char_css, "scr": self._screen_css + [self._dpr],
-                           "inner": self._inner, "scale": self._scale, "pos": self._pos,
-                           "hwnd": self._hwnd, "title": self._web_title,
+            self.on_debug({"css": self._char_css, "inner": self._inner, "scale": self._scale,
+                           "pos": self._pos, "title": self._web_title, "art": self._art_now,
                            "rect": list(self._rect()) if self._hwnd else None,
-                           "k": self.k, "mode": self._geom_mode,
-                           "win": self.geom_win(), "js": self.geom_js(), "py": self.geom_py(),
-                           "ink": self.hit_rect(),
-                           "st": self._snap()})
+                           "hit": self.hit_rect(), "st": self._snap()})
 
     def _on_press(self, x, y):
         self._sync_pos()
-        self._press_pos = (x, y)
         self._press_win = list(self._pos)
+        now = time.time()
+        self._clicks = [t for t in self._clicks if now - t < 1.5] + [now]
         self.pet.poke()
         self.pet.dragging = True
         self._apply_region()
 
+    def _end_stuck_drag(self):
+        """在窗外松开时页面收不到 mouseup：左键已经不在按着，就别让窗口跟一辈子。"""
+        if self.pet.dragging and not (user32.GetAsyncKeyState(1) & 0x8000):
+            self.pet.dragging = False
+            self._apply_region()
+            self._report_geom()
+
     def _on_drag(self, x, y, sx, sy):
         if not self.pet.dragging:
             return
-        if not (user32.GetAsyncKeyState(1) & 0x8000):   # 在窗外松开时页面收不到 mouseup，别让窗口跟一辈子
-            self._on_release(x, y, True)
+        self._end_stuck_drag()
+        if not self.pet.dragging:
             return
-        self._move(self._press_win[0] + (x - sx) * self._scale, self._press_win[1] + (y - sy) * self._scale)
+        self._place(self._press_win[0] + (x - sx) * self._scale,
+                    self._press_win[1] + (y - sy) * self._scale)
         self._report_geom()
 
     def _on_release(self, x, y, moved):
@@ -308,16 +289,24 @@ class PetWindow:
         self._apply_region()
         if moved:
             self._snap_edge()
-        elif time.time() > self._dbl_until:
-            if self.mini:
-                self._exit_mini()
-            else:
-                self.pet.hop()
-                self.pet.toggle_bubble()
+        elif self.mini:
+            self._exit_mini()
+        elif len(self._clicks) >= 3:              # 1.5 秒内连点三次：烦了
+            self._clicks.clear()
+            self.pet.react("annoyed")
+        elif time.time() > self._dbl_until:       # 双击的第二下不重复处理
+            self._click_react(x)
+            self.pet.toggle_bubble()
         self._report_geom()
 
+    def _click_react(self, x):
+        """单击：点左半 / 右半分别播 click_left / click_right。"""
+        c = self._char_css
+        mid = self._pos[0] + (c[0] + c[2] / 2) * self._scale
+        self.pet.react("click_left" if x * self._scale < mid else "click_right")
+
     def _on_double(self, x, y):
-        self.pet.react()
+        self.pet.react("double")
         self._dbl_until = time.time() + 0.4
 
     def _on_pin(self):
@@ -368,7 +357,7 @@ class PetWindow:
             gdi32.DeleteObject(rgn)
 
     def ask_geom(self):
-        """让 JS 重新量一次包围盒（布局变化后 Python 侧的缓存会过期）。"""
+        """让 JS 重新量一次矩形（换帧 / 布局变化后 Python 侧的缓存会过期）。"""
         if self._web is not None and self._ready:
             try:
                 self._web.evaluate_js("reportGeometry()")
@@ -376,62 +365,84 @@ class PetWindow:
                 pass
 
     def loop_tick(self, t: float) -> None:
+        self._end_stuck_drag()
         self._track_eyes(t)
         self._push(t)
 
     def _track_eyes(self, t: float) -> None:
-        if self.mini or self.pet.dragging or not self._ready or not self._eyes_css:
+        """眼睛跟随：偏移量是 SVG 用户坐标（原版 maxOffset 3），不是屏幕像素。"""
+        p, eye = self.pet, self.cfg["theme"]["eye"]
+        key = "mini" if self.mini else ("drowsy" if p.drowsy else p.state)
+        if (not self._ready or self._char_css[2] <= 0 or p.dragging
+                or t < p.react_until or t < p.dizzy_until or key not in eye["states"]):
             self._pupil = [0.0, 0.0]
-            self._lean = [0.0, 0.0]
+            self._pupil_f = [0.0, 0.0]
             return
         pt = wintypes.POINT()
         user32.GetCursorPos(ctypes.byref(pt))
-        s = self._scale
-        ex = self._pos[0] + self._eyes_css[0] * s
-        ey = self._pos[1] + self._eyes_css[1] * s
+        s, c = self._scale, self._char_css
+        ex = self._pos[0] + (c[0] + c[2] * eye["ratio_x"]) * s
+        ey = self._pos[1] + (c[1] + c[3] * eye["ratio_y"]) * s
         dx, dy = (pt.x - ex) / s, (pt.y - ey) / s
-        if math.hypot(dx, dy) < 30:
+        d = math.hypot(dx, dy)
+        if d < 1e-6:
             tx = ty = 0.0
         else:
-            tx = max(-4.0, min(4.0, dx / 40.0))
-            ty = max(-4.0, min(4.0, dy / 40.0))
+            k = min(1.0, d / (c[2] * 0.6)) * eye["max_offset"] / d   # 离得够远才给满偏移
+            tx, ty = dx * k, dy * k
         for i, v in enumerate((tx, ty)):
             self._pupil_f[i] += (v - self._pupil_f[i]) * EYE_LERP
-            self._lean_f[i] += (v * 0.5 - self._lean_f[i]) * LEAN_LERP
-        self._pupil = [round(self._pupil_f[0], 1), round(self._pupil_f[1], 1)]
-        self._lean = [round(self._lean_f[0], 1), round(self._lean_f[1], 1)]
+        self._pupil = [round(self._pupil_f[0], 2), round(self._pupil_f[1], 2)]
 
     def _snap(self):
         p, t = self.pet, time.time()
         return [p.state, p.idle_idx, bool(p.mini), bool(p.dragging), p.bubble or "",
                 bool(p.bubble_visible), bool(p.pinned), t < p.react_until, t < p.dizzy_until, p.drowsy]
 
+    def _art(self, t: float) -> tuple[str, bool]:
+        """当前该显示哪个 SVG、要不要镜像（原版 idle-bubble 靠右时翻转）。"""
+        th, p = self.cfg["theme"], self.pet
+        fr = th["mini"]["frames"] if self.mini else th["frames"]
+        if t < p.dizzy_until:
+            return fr.get("dizzy") or fr["idle"], False
+        if p.dragging:
+            return fr.get("drag") or fr["idle"], False
+        if p.stage:                                   # 睡眠过渡：哈欠 / 倒下 / 醒来（压过点击反应）
+            return fr.get(p.stage) or fr["idle"], False
+        if t < p.react_until and not self.mini:       # 原版 reactions
+            r = th["reactions"].get(p.react_kind) or {}
+            files = r.get("files") or []
+            if files:                                  # 双击有两张：按进度换
+                span = max(0.1, p.react_until - p.react_at)
+                i = min(len(files) - 1, int((t - p.react_at) / span * len(files)))
+                return files[i], False
+        if p.drowsy:
+            return fr.get("drowsy") or fr["sleeping"], False
+        if p.egg and p.state == "idle" and not self.mini:      # 彩蛋（idleEasterEggs）
+            return p.egg, False
+        if p.state == "working" and not self.mini:             # 原版 workingTiers
+            for tier in th.get("working_tiers") or []:
+                if p.busy_level >= tier["min"]:
+                    return tier["file"], False
+        if p.state == "idle" and p.idle_idx and not self.mini:
+            a = (th.get("idle_animations") or [])[p.idle_idx - 1]
+            mirror = bool(a.get("mirror_on_right")) and self._pos[0] > self._screen()[0] / 2
+            return a["file"], mirror
+        return fr.get(p.state) or fr["idle"], False
+
     def _push(self, t: float) -> None:
         if self._web is None or not self._ready:
             return
-        blink = t < self._blink_until
-        if not blink and t >= self._next_blink:
-            self._blink_until = t + 0.14
-            self._next_blink = t + random.uniform(4.0, 7.0)
-            blink = True
         p = self.pet
-        art = p.state
-        if t < p.react_until:
-            art = "react"
-        elif t < p.dizzy_until:
-            art = "dizzy"
-        elif p.dragging:
-            art = "drag"
-        sig = (p.state, art, p.idle_idx, p.mini, p.drowsy, tuple(self._pupil), blink,
-               tuple(self._lean), p.dragging, p.bubble, p.bubble_visible, p.pinned,
-               t < p.react_until, t < p.dizzy_until, t < p.hop_until)
+        art, mirror = self._art(t)
+        self._art_now = art
+        sig = (art, mirror, p.bubble, p.bubble_visible, p.pinned, tuple(self._pupil),
+               p.dragging, bool(self.mini))
         if sig == self._last_sig:
             return
         self._last_sig = sig
-        state = {"state": p.state, "art": art, "idle_idx": p.idle_idx, "mini": bool(p.mini),
-                 "side": self.mini,
-                 "drowsy": p.drowsy, "pupil": self._pupil, "blink": blink,
-                 "lean": self._lean, "dragging": p.dragging,
+        state = {"art": art, "mirror": mirror, "mini": bool(self.mini), "dragging": p.dragging,
+                 "pupil": self._pupil,
                  "bubble": p.bubble or ("？" if t < p.react_until else ""),
                  "bubble_visible": p.bubble_visible, "pinned": p.pinned}
         try:
@@ -471,22 +482,29 @@ class PetWindow:
             self._exit_mini()
 
     def _enter_mini(self, side):
-        """贴边 mini：窗口不缩（Win32 最小 200x100 会夹住），整窗推到屏幕外，只留一截角色。"""
+        """贴边 mini（原版 miniMode）：同一尺寸裁切，不缩放；等新帧的命中矩形回来再定位。"""
         self.mini, self.pet.mini = side, True
-        sw = self._screen()[0]
-        ww = self._rect()[2]
-        hide = int(72 * (1 - MINI_PEEK) * self._scale)
-        self._move(-hide if side == 1 else sw - ww + hide, self._pos[1])
-        self._sync_pos()
+        self._mini_pending = side
         self._last_sig = None
         self._report_geom()
 
+    def _place_mini(self, side):
+        """把角色的 offset_ratio 部分推出屏幕（窗口不缩：Win32 会把窗口夹在 200x100）。"""
+        l, t, ww, hh = self._rect()
+        hx, hy, hw, hh2 = self.hit_rect()
+        if hw <= 0:
+            return
+        hide = hw * self.cfg["theme"]["mini"]["offset_ratio"]
+        sw = self._screen()[0]
+        x = -hide - (hx - l) if side == 1 else sw + hide - hw - (hx - l)
+        self._place(x, t)
+
     def _exit_mini(self):
         self.mini, self.pet.mini = 0, False
+        self._mini_pending = None
         sw = self._screen()[0]
         ww = self._rect()[2]
-        self._move(max(0, min(self._pos[0], sw - ww)), self._pos[1])
-        self._sync_pos()
+        self._place(max(0, min(self._pos[0], sw - ww)), self._pos[1])
         self._last_sig = None
         self._report_geom()
 

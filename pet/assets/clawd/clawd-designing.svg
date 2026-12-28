@@ -1,5 +1,18 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="-15 -25 45 45">
-  
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="-15 -25 45 45" width="500" height="500">
+  <defs>
+    <style>
+      .open-eyes { animation: eyes-open 3s infinite step-end; }
+      .closed-eyes { opacity: 0; animation: eyes-closed 3s infinite step-end; }
+      @keyframes eyes-open {
+        0%, 91%, 100% { opacity: 1; }
+        92%, 97% { opacity: 0; }
+      }
+      @keyframes eyes-closed {
+        0%, 91%, 100% { opacity: 0; }
+        92%, 97% { opacity: 1; }
+      }
+    </style>
+  </defs>
 
   <rect x="3" y="15" width="9" height="1" fill="#000000" opacity="0.45"/>
   <g fill="#DE886D">

@@ -1,6 +1,6 @@
-// 桌宠 web 层逻辑（自己写，不抄原版 AGPL JS）
-// 职责：按 Python 推来的状态切 SVG、做眼睛偏移/眨眼/轻晃/挤眼、气泡 DOM、
-//       上报角色/眼睛包围盒（命中用）、把鼠标事件回传给 Python。
+// 桌宠 web 层逻辑（自己写；动画在 SVG 自带的 <style> 里，这里不重做）
+// 职责：按 Python 推来的状态换 SVG、平移 #eyes-js / #body-js / #shadow-js 做眼睛跟随、
+//       气泡 DOM、上报元素矩形与命中矩形（原版 hitBoxes）、把鼠标事件回传给 Python。
 
 var api = null;
 function getApi() {
@@ -15,104 +15,84 @@ var els = {
   pin: document.getElementById('bubble-pin')
 };
 
-var cur = { name: null, mini: false };
+var cur = { name: null, lay: null };
 var mouse = { down: false, moved: false, sx: 0, sy: 0 };
 
-function showSvg(name) {
-  var t = document.getElementById('sv-' + name) || document.getElementById('sv-idle');
+function showSvg(file) {
+  var t = document.getElementById('sv-' + file.replace(/\.svg$/, ''));
   if (!t) return;
-  els.stage.innerHTML = t.innerHTML;
-  cur.name = name;
-  markEyes();
-  reportGeometry();
-}
-
-function markEyes() {
+  els.stage.innerHTML = t.innerHTML;      // SVG 自带的 <style> 跟着进 DOM，动画才生效
+  cur.name = file;
   var svg = els.stage.querySelector('svg');
-  if (!svg) return;
-  var eye = svg.querySelector('#eyes-js, #eyes-color-group, .eyes-rect, .eyes-focus, .eyes-code, .eyes-anim, .eyes-look, .eyes, .eyes-blink');
-  svg._eye = eye;
-  if (eye) eye.classList.add('eye-group');
+  if (svg) {
+    svg._eyes = svg.querySelector('#eyes-js');
+    svg._body = svg.querySelector('#body-js');
+    svg._shadow = svg.querySelector('#shadow-js');
+  }
 }
 
-// 实际画出来的内容包围盒（SVG 元素四周是透明留白，命中不能用元素矩形）
-function inkRect(svg) {
-  var x0 = 1e9, y0 = 1e9, x1 = -1e9, y1 = -1e9, any = false;
-  var nodes = svg.querySelectorAll('path,rect,circle,ellipse,polygon,polyline,line,text,use');
-  for (var i = 0; i < nodes.length; i++) {
-    var n = nodes[i];
-    if (n.closest('defs,clipPath,mask,symbol,pattern')) continue;
-    var b = n.getBoundingClientRect();
-    if (b.width <= 0 || b.height <= 0) continue;
-    any = true;
-    if (b.left < x0) x0 = b.left;
-    if (b.top < y0) y0 = b.top;
-    if (b.right > x1) x1 = b.right;
-    if (b.bottom > y1) y1 = b.bottom;
+// 原版 hitBoxes（SVG 用户坐标）→ 页面上的矩形
+function hitRect(svg, file) {
+  var P = window.PET || {};
+  var hb = (P.hit_box_files || {})[file];
+  if (!hb) {
+    if ((P.sleeping_hitbox_files || []).indexOf(file) >= 0) hb = P.hit_boxes.sleeping;
+    else if ((P.wide_hitbox_files || []).indexOf(file) >= 0) hb = P.hit_boxes.wide;
+    else hb = P.hit_boxes.default;
   }
-  return any ? [x0, y0, x1 - x0, y1 - y0] : null;
+  var m = svg.getScreenCTM();
+  if (!m || !hb) return [0, 0, 0, 0];
+  var x0 = m.a * hb[0] + m.c * hb[1] + m.e, y0 = m.b * hb[0] + m.d * hb[1] + m.f;
+  var x1 = m.a * (hb[0] + hb[2]) + m.c * (hb[1] + hb[3]) + m.e;
+  var y1 = m.b * (hb[0] + hb[2]) + m.d * (hb[1] + hb[3]) + m.f;
+  return [Math.min(x0, x1), Math.min(y0, y1), Math.abs(x1 - x0), Math.abs(y1 - y0)];
 }
 
 function reportGeometry() {
   var a = getApi();
   if (!a) return;
   var svg = els.stage.querySelector('svg');
-  // 屏幕原点 + dpr 一起报：Python 侧对比「JS 屏幕坐标」和「GetWindowRect 反推」两套几何
   var info = [window.screenX, window.screenY, window.devicePixelRatio, innerWidth, innerHeight];
-  if (!svg) { a.report_geometry([0, 0, 0, 0], [0, 0], info, null, null); return; }
+  if (!svg) { a.report_geometry([0, 0, 0, 0], [0, 0, 0, 0], info, null); return; }
   var r = svg.getBoundingClientRect();
-  var char = [r.left, r.top, r.width, r.height];
-  var eyes = [0, 0];
-  var eye = svg._eye;
-  if (eye) {
-    var er = eye.getBoundingClientRect();
-    eyes = [er.left + er.width / 2, er.top + er.height / 2];
-  }
   var bub = null;
   if (els.bubble.classList.contains('show')) {
     var br = els.bubble.getBoundingClientRect();
     bub = [br.left, br.top, br.width, br.height];
   }
-  a.report_geometry(char, eyes, info, inkRect(svg), bub);
+  a.report_geometry([r.left, r.top, r.width, r.height], hitRect(svg, cur.name), info, bub);
 }
 
-function applyEye(pupil, blink, squint, lean) {
+// 眼睛跟随：偏移量是 SVG 用户坐标（viewBox 45x45），SVG 自带 transition 负责平滑
+function applyEye(p) {
   var svg = els.stage.querySelector('svg');
   if (!svg) return;
-  svg.style.transform = 'translate(' + (lean[0] || 0) + 'px,' + (lean[1] || 0) + 'px)';
-  var eye = svg._eye;
-  if (!eye) return;
-  if (squint || blink) {
-    eye.style.transform = 'scaleY(0.12)';       // 拖拽挤眼 / 眨眼
-  } else {
-    eye.style.transform = 'translate(' + (pupil[0] || 0) + 'px,' + (pupil[1] || 0) + 'px)';
-  }
-  eye.style.opacity = 1;
+  var e = (window.PET || {}).eye || { body_scale: 0.33, shadow_shift: 0.3 };
+  if (svg._eyes) svg._eyes.style.transform = 'translate(' + p[0] + 'px,' + p[1] + 'px)';
+  if (svg._body) svg._body.style.transform =
+    'translate(' + (p[0] * e.body_scale) + 'px,' + (p[1] * e.body_scale) + 'px)';
+  if (svg._shadow) svg._shadow.style.transform =
+    'translate(' + (p[0] * e.shadow_shift) + 'px,0)';
 }
 
 function setBubble(s) {
   var show = s.bubble_visible && s.bubble && !s.mini && !s.dragging;
   els.bubble.classList.toggle('show', !!show);
   els.bubble.classList.toggle('pinned', !!s.pinned);
+  els.pin.classList.toggle('pinned', !!s.pinned);
   if (show) els.bubbleBody.textContent = s.bubble;
 }
 
 window.petUpdate = function (s) {
-  var name = s.mini ? 'mini' : (s.art || s.state);
-  var idx = s.idle_idx || 0;
-  if (!s.mini && s.state === 'idle' && idx > 0) {
-    name = ['idle', 'idle_look', 'idle_bubble', 'idle_reading'][idx % 4] || 'idle';
-  }
-  if (name !== cur.name || s.mini !== cur.mini) showSvg(name);
+  if (s.art && s.art !== cur.name) showSvg(s.art);
+  var svg = els.stage.querySelector('svg');
+  if (svg) svg.style.transform = s.mirror ? 'scaleX(-1)' : '';
   document.body.classList.toggle('mini', !!s.mini);
-  document.body.classList.toggle('left', s.side === 1);
-  document.body.classList.toggle('right', s.side === 2);
-  applyEye(s.pupil || [0, 0], s.blink, s.dragging, s.lean || [0, 0]);
-  setBubble(s);
   document.body.classList.toggle('dragging', !!s.dragging);
-  // 布局变了（切帧 / mini 贴边）要重量一次包围盒
-  var lay = name + '|' + (s.mini ? 1 : 0) + '|' + (s.side || 0);
-  if (lay !== cur.lay) { cur.lay = lay; setTimeout(reportGeometry, 40); }
+  applyEye(s.pupil || [0, 0]);
+  setBubble(s);
+  // 换帧后布局变了，要重量一次矩形（mini 贴边就靠这个定位）
+  if (s.art !== cur.lay) { cur.lay = s.art; setTimeout(reportGeometry, 40); }
 };
 
 // ---- 等 pywebview 桥注入（页面 loaded 后才注入）----
@@ -129,6 +109,7 @@ els.stage.addEventListener('mouseleave', function () { document.body.classList.r
 // 双击自己判（WebView2 里 preventDefault 后的 dblclick 不可靠）：400ms 内两次按下且几乎没挪动
 var lastDown = 0, lastX = 0, lastY = 0;
 els.stage.addEventListener('mousedown', function (e) {
+  if (e.button !== 0) return;                 // 右键只出菜单，不算拖拽
   var now = Date.now(), a = getApi();
   if (a && now - lastDown < 400 && Math.abs(e.screenX - lastX) + Math.abs(e.screenY - lastY) < 6) {
     a.on_double(e.screenX, e.screenY);
@@ -155,7 +136,7 @@ window.addEventListener('mouseup', function (e) {
   if (getApi()) getApi().on_release(e.screenX, e.screenY, mouse.moved);
 });
 
-// 兜底：浏览器自己派发的 dblclick（react 重复触发无害）
+// 兜底：浏览器自己派发的 dblclick（重复触发无害）
 els.stage.addEventListener('dblclick', function (e) {
   if (getApi()) getApi().on_double(e.screenX, e.screenY);
 });

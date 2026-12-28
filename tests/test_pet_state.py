@@ -157,31 +157,37 @@ def test_alert_wakes_sleeper_then_back():
 def test_sleep_sequence():
     p = mk()
     p.tick(T0 + 59)
-    assert p.state == "idle" and not p.drowsy
+    assert p.state == "idle" and not p.drowsy and not p.stage
     p.tick(T0 + 61)
-    assert p.drowsy, "空闲 60s → 打盹"
+    assert p.stage == "yawn" and not p.drowsy, "空闲 60s → 先打哈欠（原版 yawnDuration 3s）"
+    p.tick(T0 + 64.1)
+    assert p.drowsy and not p.stage, "哈欠打完 → 打盹"
     p.tick(T0 + 79)
-    assert p.state == "idle"
-    p.tick(T0 + 81)
+    assert p.state == "idle" and p.drowsy, "打盹中"
+    p.tick(T0 + 84)
+    assert p.stage == "collapse", "哈欠 3s + 打盹 20s → 倒下"
+    p.tick(T0 + 86)
     assert p.state == "sleeping" and p.bubble == ""
     p.feed(ev("quote.refresh.start"), T0 + 100)
     assert p.state == "thinking", "事件唤醒"
     q = mk()
     q.tick(T0 + 100)
-    assert q.state == "sleeping"
+    assert q.state == "sleeping", "一次 tick 落后了也能连着走完整个序列"
     q.poke(T0 + 101)
-    assert q.state == "idle" and not q.drowsy, "点一下唤醒"
-    q.tick(T0 + 162)
-    assert q.drowsy, "唤醒后重新计时"
+    assert q.state == "idle" and not q.drowsy and q.stage == "wake", "点一下唤醒，播 wake"
+    q.tick(T0 + 103)
+    assert not q.stage, "wake 播完回普通待机"
+    q.tick(T0 + 165)
+    assert q.drowsy, "唤醒后重新计时（60s 打哈欠 + 3s）"
 
 
 def test_market_and_react():
     p = mk()
     p.feed(ev("market.state", data={"state": "CLOSED"}), T0)
     assert p.state == "sleeping" and p.bubble == "已收盘，睡觉", "收盘直接睡，不经过打盹"
-    p.react(T0 + 5)
-    assert p.state == "idle" and p.react_until == T0 + 5 + 1.2, "双击唤醒 + 反馈，不改状态语义"
-    assert p.bubble == "？", "醒来后 react 显示问号气泡，睡觉文案不留"
+    p.react("double", T0 + 5)
+    assert p.state == "idle" and p.react_until == T0 + 5 + 3.5, "双击唤醒 + 反馈（3.5s），不改状态语义"
+    assert p.bubble == "", "醒来后「已收盘，睡觉」不留；反应本身不写气泡文案"
     p.feed(ev("market.state", data={"state": "LIVE"}), T0 + 6)
     assert p.state == "editing"
     p.feed(ev("market.state", data={"state": "BREAK"}), T0 + 7)
@@ -197,13 +203,38 @@ def test_alert_ends_fresh():
     p.tick(T0 + 8.1)
     assert p.state == "idle" and not p.drowsy, "提醒结束后重新计空闲时间，不直接打盹"
     p.tick(T0 + 8.1 + 61)
+    assert p.stage == "yawn", "提醒结束后重新计空闲时间，到点先打哈欠"
+    p.tick(T0 + 8.1 + 64.5)
     assert p.drowsy
     q = mk()
     q.tick(T0 + 61)
-    assert q.drowsy
+    assert q.stage == "yawn"
     q.feed(ev("quote.threshold", level="error"), T0 + 61)
     q.tick(T0 + 61.1)
     assert q.state == "error" and not q.drowsy, "提醒期间不算打盹"
+
+
+def test_working_tiers_and_egg():
+    p = mk()
+    p.feed(ev("quote.refresh.start"), T0)
+    assert p.busy_level == 1 and p.state == "thinking"
+    p.feed(ev("quote.refresh.start"), T0 + 1)
+    assert p.busy_level == 2 and p.state == "working", "连续两次 → 保持忙碌"
+    p.feed(ev("quote.refresh.start"), T0 + 2)
+    assert p.busy_level == 3
+    p.tick(T0 + 20)
+    assert p.busy_level == 0, "busy_window 过了就回落"
+    e = mk(theme={"easter_eggs": [{"file": "egg.svg", "sec": 15.0, "chance": 1.0,
+                                   "cooldown_sec": 60.0}]})
+    e._egg_ready = [T0]
+    e.idle_next = T0
+    e.tick(T0)
+    assert e.egg == "egg.svg" and e.idle_next == T0 + 15.0, "彩蛋顶掉这一轮 idle 动画"
+    e.tick(T0 + 15.1)
+    assert not e.egg, "播完收掉"
+    assert e._egg_ready[0] == T0 + 60.0, "冷却从播的时候算"
+    e.tick(T0 + 16)
+    assert e.idle_idx, "冷却内只播普通 idle 动画"
 
 
 def test_bubble_modes():
@@ -251,19 +282,13 @@ def test_spin_watch():
     assert run(stale, circle(T0 + 1.0, 5.5, 2.2)), "静止点不该带偏"
 
 
-def test_hop():
-    p = mk()
-    p.hop(T0)
-    assert p.hop_until == T0 + load()["hop"] and p.state == "idle", "单击轻跳不改状态"
-
-
 def test_spin_dizzy():
     # 帧优先级（react > dizzy > 状态）现在在 web 层 pet/window.py:_push 里，实时交互测试覆盖
     p = mk()
     p.feed(ev("market.state", data={"state": "CLOSED"}), T0)
     p.spin(T0 + 1)
-    assert load()["dizzy"] == 5.5, "眩晕持续 5~6 秒"
-    assert p.state == "sleeping" and p.dizzy_until == T0 + 1 + 5.5, "眩晕不改逻辑状态"
+    assert load()["dizzy"] == 6.0, "眩晕持续 6 秒（原版 autoReturn.dizzy）"
+    assert p.state == "sleeping" and p.dizzy_until == T0 + 1 + 6.0, "眩晕不改逻辑状态"
 
 
 def test_bubble_default_hidden():
@@ -323,8 +348,8 @@ def test_bubble_alert_autopop():
     o.feed(ev("quote.threshold", level="error", message="x"), T0)
     assert not o.bubble_visible, "气泡关掉时都不显示"
     d = mk()
-    d.react(T0)
-    assert d.bubble_visible and d.react_until == T0 + 1.2 and d.bubble == "？", "双击 = react + 问号气泡"
+    d.react("double", T0)
+    assert d.react_until == T0 + 3.5 and not d.bubble_visible, "双击只换画面（3.5s），不弹气泡"
 
 
 TESTS = [v for k, v in sorted(globals().items()) if k.startswith("test_")]

@@ -28,11 +28,12 @@ DEFAULTS = {
     "transient": 8.0,            # approval / error / success 显示多久后回落
     "idle_to_drowsy": 60.0,      # 空闲多久开始打盹
     "drowsy": 20.0,              # 打盹多久后睡着
-    "react": 1.2,                # 双击反馈时长
-    "dizzy": 5.5,                # 鼠标转圈眩晕时长
-    "hop": 0.25,                 # 单击轻跳时长
+    "dizzy": 6.0,                # 鼠标转圈眩晕时长（原版 autoReturn.dizzy 6000ms）
+    "idle_gap": 10.0,             # 两个空闲动画之间基础待机帧停多久
+    "yawn_sec": 3.0,              # 空闲到点先打哈欠（原版 timings.yawnDuration）
+    "collapse_sec": 1.5,          # 打盹到点倒下（原版没给时长，SVG 自带倒下动画，取 1.5s）
+    "wake_sec": 1.5,              # 被叫醒播一下（原版 timings.wakeDuration）
     "edge_snap": 24,             # 拖到离屏幕左右边缘这么近（逻辑像素）就吸附成 mini
-    "idle_switch": [10.0, 6.5, 13.5, 14.0],   # 空闲随机轮换：每帧停留秒（对齐原版 look/bubble/reading）
     "spin_window": 3.0,          # 这段时间内要转够 spin_angle（速度要求：慢转攒不够）
     "spin_angle": 1800.0,        # 累计转角：5 圈
     "spin_pause": 0.3,           # 停顿超过这么久就清零重算（连续性要求）
@@ -65,29 +66,59 @@ DEFAULTS = {
                                     "CLOSED": "已收盘，睡觉"}},
         "user.edit": {"state": "editing"},
     },
-    # ---- 角色（换原创角色只改这里）----
+    # ---- 角色（换原创角色只改这里；参数取自原版 themes/clawd/theme.json）----
     "theme": {
-        "dir": str(Path(__file__).with_name("assets") / "clawd"),   # 角色 PNG 目录
-        "frames": {"idle": ["idle.svg", "idle_look.svg", "idle_bubble.svg", "idle_reading.svg"],
-                   "thinking": "thinking.svg", "working": "working.svg",
-                   "editing": "editing.svg", "approval": "approval.svg", "error": "error.svg",
-                   "success": "success.svg", "sleeping": "sleeping.svg", "react": "react.svg",
-                   "dizzy": "dizzy.svg", "drag": "drag.svg", "mini": "mini.svg"},
-        # 眼睛中心（角色 96 坐标系）。只列能追踪的状态 —— 素材的眼睛是纯色竖条，
-        # 运行时用 body_color 盖掉原位置再按偏移重画；没列的状态（睡觉/报错/爱心眼/晕）不追踪。
-        "eyes": {"idle": [[36, 51], [54, 51]], "thinking": [[33, 48], [51, 48]],
-                 "working": [[36, 51], [54, 51]], "editing": [[36, 51], [54, 51]],
-                 "success": [[36, 51], [54, 51]], "drag": [[36, 51], [54, 51]]},
-                                 # approval 用歪头的 mini-alert，眼睛是斜的，不追踪
-        "eye_size": [3, 6],             # 眼睛条宽高（96 坐标系）
-        "eye_color": [0, 0, 0],
-        "body_color": [222, 136, 109],  # 盖眼睛用的身体色（#DE886D）
-        "eye_shift": 3.0,               # 眼睛最大偏移（96 坐标系）
-        "body_lean": 2.5,              # 身体朝鼠标方向轻晃的最大偏移（96 坐标系，只动帧内位置）
-        "pupil_r": 3,                   # 只有程序化角色（没配 frames）用
-        "size": 128,                    # 角色框逻辑边长
-        "mini_size": 72,                # mini / 吸附态画布边长
-        "anchor": "bottom-right",       # 初始位置
+        "dir": str(Path(__file__).with_name("assets") / "clawd"),
+        # 状态 → SVG（原版 states）
+        "frames": {"idle": "clawd-idle-follow.svg", "thinking": "clawd-working-thinking.svg",
+                   "working": "clawd-working-typing.svg", "editing": "clawd-designing.svg",
+                   "approval": "clawd-notification.svg", "error": "clawd-error.svg",
+                   "success": "clawd-happy.svg", "sleeping": "clawd-sleeping.svg",
+                   "drowsy": "clawd-idle-doze.svg", "dizzy": "clawd-dizzy.svg",
+                   "drag": "clawd-react-drag.svg",
+                   # 睡眠过渡（原版 yawning / collapsing / waking）
+                   "yawn": "clawd-idle-yawn.svg", "collapse": "clawd-collapse-sleep.svg",
+                   "wake": "clawd-wake.svg"},
+        # 原版 idleAnimations：空闲时随机挑一个，各有停留时长（秒）
+        "idle_animations": [{"file": "clawd-idle-look.svg", "sec": 6.5},
+                            {"file": "clawd-idle-bubble.svg", "sec": 13.5, "mirror_on_right": True},
+                            {"file": "clawd-idle-reading.svg", "sec": 14.0}],
+        # 原版 reactions：单击分左右、连点烦了、双击
+        "reactions": {"click_left": {"files": ["clawd-react-left.svg"], "sec": 2.5},
+                      "click_right": {"files": ["clawd-react-right.svg"], "sec": 2.5},
+                      "annoyed": {"files": ["clawd-react-annoyed.svg"], "sec": 3.5},
+                      "double": {"files": ["clawd-react-double.svg", "clawd-react-double-jump.svg"],
+                                 "sec": 3.5}},
+        # 原版 miniMode：同一尺寸裁切（不缩放），offsetRatio = 角色被推出屏幕的比例
+        "mini": {"offset_ratio": 0.486,
+                 "frames": {"idle": "clawd-mini-idle.svg", "thinking": "clawd-mini-typing.svg",
+                            "working": "clawd-mini-typing.svg", "editing": "clawd-mini-typing.svg",
+                            "approval": "clawd-mini-alert.svg", "error": "clawd-mini-alert.svg",
+                            "success": "clawd-mini-happy.svg", "sleeping": "clawd-mini-sleep.svg",
+                            "drowsy": "clawd-mini-sleep.svg", "dizzy": "clawd-mini-idle.svg",
+                            "drag": "clawd-mini-idle.svg",
+                            "yawn": "clawd-mini-enter-sleep.svg",
+                            "collapse": "clawd-mini-enter-sleep.svg",
+                            "wake": "clawd-mini-idle.svg"}},
+        # 原版 workingTiers：按 busy_window 内的忙碌事件数（对应原版的并发 session 数）升级
+        "working_tiers": [{"min": 3, "file": "clawd-working-building.svg"},
+                          {"min": 2, "file": "clawd-headphones-groove.svg"},
+                          {"min": 1, "file": "clawd-working-typing.svg"}],
+        # 原版 idleEasterEggs：概率 + 时长 + 冷却。原版还要求戴上牛仔帽 / 香烟配件，
+        # 本项目没有配件系统，所以去掉这个门槛（否则永远不会触发）。
+        "easter_eggs": [{"file": "clawd-outlaw-bender.svg", "sec": 15.0,
+                         "chance": 0.5, "cooldown_sec": 1800.0}],
+        # 原版 eyeTracking：偏移量单位是 SVG 用户坐标（viewBox 45x45），不是屏幕像素
+        "eye": {"ratio_x": 0.489, "ratio_y": 0.756, "max_offset": 3.0,
+                "body_scale": 0.33, "shadow_shift": 0.3,
+                "states": ["idle", "drowsy", "mini"]},
+        # 原版 hitBoxes（用户坐标 x, y, w, h）+ 按文件的例外
+        "hit_boxes": {"default": [-1, 5, 17, 12], "sleeping": [-2, 9, 19, 7], "wide": [-3, 3, 21, 14]},
+        "hit_box_files": {"clawd-working-typing.svg": [-2, -7, 20, 24],
+                          "clawd-working-building.svg": [-1, -2, 17, 19],
+                          "clawd-outlaw-bender.svg": [-1, 1, 27, 20]},
+        "wide_hitbox_files": ["clawd-error.svg", "clawd-notification.svg"],
+        "sleeping_hitbox_files": ["clawd-sleeping.svg", "clawd-collapse-sleep.svg"],
     },
     "sink_port": 0,                # >0 才起本地事件接收端点（只听 127.0.0.1）
 }

@@ -6,6 +6,7 @@ state = 当前显示的状态；base = 提醒 / 忙碌结束后回落到的状�
 from __future__ import annotations
 
 import math
+import random
 import time
 from collections import deque
 
@@ -25,14 +26,24 @@ class PetState:
         self.base = "idle"
         self.bubble = ""
         self.drowsy = False          # 打盹：睡眠序列的过渡段（仍是 idle，渲染层拿它做点头）
-        self.react_until = 0.0       # 双击反馈的截止时间（不改状态）
+        self.stage = ""              # 睡眠过渡帧："" | yawn | collapse | wake（只换画面）
+        self._stage_until = 0.0
+        self._doze_since = 0.0       # 打盹从什么时候开始（哈欠打完）
+        self.busy_level = 0          # busy_window 内的忙碌事件数（workingTiers 用）
+        self.egg = ""                # 当前彩蛋帧（idleEasterEggs）
+        self.egg_until = 0.0
+        self._egg_ready = [t + float(e.get("cooldown_sec") or 1800.0)
+                           for e in (cfg["theme"].get("easter_eggs") or [])]
+        self.react_until = 0.0       # 点击 / 双击反馈的截止时间（不改状态）
+        self.react_kind = ""         # 当前反馈是哪一种（click_left / click_right / annoyed / double）
+        self.react_at = 0.0
         self.dizzy_until = 0.0       # 鼠标转圈眩晕的截止时间（不改状态）
-        self.hop_until = 0.0         # 单击轻跳的截止时间（不改状态）
         self.bubble_shown_at = 0.0   # 气泡这次出现的时刻（渲染层做弹入动画用）
         self.bubble_hide_at = -1.0   # 气泡这次收起的时刻（渲染层做收起动画用）
         self.mini = False            # 极简 / 吸附模式（mini 角色，不画气泡）
         self.dragging = False        # 被按住拖拽中（挤眼 + 压扁）
-        self.idle_idx = 0            # 空闲随机：当前用哪张待机帧
+        self.idle_idx = 0            # 空闲动画：0 = 基础待机帧，1.. = idle_animations 里的第几张
+        self._last_idle = -1
         self.idle_next = t + 10.0    # 下次换待机帧的时刻
         self.bubble_visible = False  # 气泡默认不显示：单击才显示，重要提醒自动弹一次
         self.bubble_until = 0.0      # 未钉住时的自动收起时间
@@ -60,9 +71,11 @@ class PetState:
             self.bubble = self._text(rule, ev, t)
             self._auto_pop(t, ev, st)
             return
+        self.egg = ""                       # 状态一变，彩蛋就让位
         if st in BUSY:
             win = self.cfg["busy_window"]
             self._busy_at = [x for x in self._busy_at if t - x < win] + [t]
+            self.busy_level = len(self._busy_at)
             if st == "thinking" and len(self._busy_at) >= self.cfg["busy_count"]:
                 st = "working"          # 短时间连续事件 → 保持忙碌态
             self.base = "idle" if st == "thinking" else st
@@ -80,22 +93,29 @@ class PetState:
     def poke(self, now: float | None = None) -> None:
         """鼠标点它 / 划过：唤醒，并重新计空闲时间。"""
         t = time.time() if now is None else now
-        if self.state == "sleeping" or self.drowsy:
-            if self.state == "sleeping":
+        was_asleep = self.state == "sleeping"
+        if was_asleep or self.drowsy or self.stage in ("yawn", "collapse"):
+            if was_asleep:
                 self.bubble = ""                # 「已收盘，睡觉」醒来就不该还挂着
             self.base = "idle"
             self._enter("idle", t)
+            if was_asleep:                      # 睡着被叫醒：播一下 wake（原版 waking）
+                self.stage = "wake"
+                self._stage_until = t + float(self.cfg["wake_sec"])
         if self.base == "idle":
             self._idle_since = t
             self.drowsy = False
 
-    def react(self, now: float | None = None) -> None:
-        """双击：唤醒 + 一小段反馈，不改状态。"""
+    def react(self, kind: str = "double", now: float | None = None) -> None:
+        """点击 / 双击 / 连点反馈（原版 reactions）：只换画面和气泡，不改状态。"""
         t = time.time() if now is None else now
         self.poke(t)
-        self.react_until = t + self.cfg["react"]
-        self.bubble = self.bubble or "？"      # 双击：react + 气泡（没文案就显示问号）
-        self.show_bubble(t)
+        r = (self.cfg["theme"].get("reactions") or {}).get(kind) or {}
+        self.react_kind = kind
+        self.egg = ""
+        self.react_at = t
+        self.react_until = t + float(r.get("sec") or 1.2)
+        # 气泡不归反应管：单击由窗口 toggle，双击只换画面（原版 reactions 也没有气泡）
 
     # ------------------------------------------------ 气泡
     def show_bubble(self, now: float | None = None, sec: float | None = None) -> None:
@@ -145,11 +165,6 @@ class PetState:
         else:
             self.bubble_until = max(self.bubble_until, t + self.cfg["bubble_alert_sec"])
 
-    def hop(self, now: float | None = None) -> None:
-        """单击：轻跳一下，不改状态。"""
-        t = time.time() if now is None else now
-        self.hop_until = t + self.cfg["hop"]
-
     def spin(self, now: float | None = None) -> None:
         """鼠标转圈：晕一小会儿，不改逻辑状态。"""
         t = time.time() if now is None else now
@@ -169,29 +184,73 @@ class PetState:
             self.bubble_visible = False      # 自动收起
         if self.state == "idle" and self.base == "idle" and not self.drowsy and t >= self.idle_next:
             self._advance_idle(t)            # 空闲随机轮换（只改画面帧，不改状态机）
+        if self.egg and t >= self.egg_until:
+            self.egg = ""
+        win = self.cfg["busy_window"]
+        self._busy_at = [x for x in self._busy_at if t - x < win]
+        self.busy_level = len(self._busy_at)
         if self.state == "idle" and self.base == "idle":
-            idle = t - self._idle_since
-            if idle >= self.cfg["idle_to_drowsy"] + self.cfg["drowsy"]:
-                self.base = "sleeping"
-                self._enter("sleeping", t)
-                self.bubble = ""
-                self.drowsy = False
-            else:
-                self.drowsy = idle >= self.cfg["idle_to_drowsy"]
+            for _ in range(4):                 # 一次 tick 可以连着走完 哈欠→打盹→倒下→睡着
+                if self.stage:
+                    if t < self._stage_until:
+                        break
+                    self._end_stage(t)
+                    continue
+                if not self.drowsy:
+                    yawn_at = self._idle_since + self.cfg["idle_to_drowsy"]
+                    if t < yawn_at:
+                        break
+                    self._begin_stage("yawn", yawn_at, self.cfg["yawn_sec"])
+                    continue
+                doze_at = self._doze_since + self.cfg["drowsy"]      # 打盹够久 → 倒下
+                if t < doze_at:
+                    break
+                self._begin_stage("collapse", doze_at, self.cfg["collapse_sec"])
         else:
             self.drowsy = False                 # 打盹只是 idle 的过渡段
 
+    def _begin_stage(self, name: str, start: float, sec: float) -> None:
+        self.stage = name
+        self._stage_until = start + float(sec)  # 按该开始的时刻算，落后了能一次追上
+        self.idle_idx = 0                       # 过渡帧期间不播空闲动画
+
+    def _end_stage(self, t: float) -> None:
+        st, self.stage = self.stage, ""
+        if st == "yawn":
+            self.drowsy = True                  # 哈欠打完 → 打盹
+            self._doze_since = self._stage_until
+        elif st == "collapse":
+            self.base = "sleeping"
+            self._enter("sleeping", t)
+            self.bubble = ""
+            self.drowsy = False
+        # wake：回到 idle，画面自然切回去
+
     def _advance_idle(self, t: float) -> None:
-        """空闲时在待机帧之间轮换：look / bubble / reading，各自停留对应秒数。"""
-        frames = (self.cfg["theme"].get("frames") or {}).get("idle")
-        if not isinstance(frames, list) or len(frames) <= 1:
+        """空闲动画（原版 idleAnimations）：基础待机帧 → 随机播一个 → 回基础帧。idx 0 = 基础帧。"""
+        anims = self.cfg["theme"].get("idle_animations") or []
+        if self.idle_idx or not anims:
+            self.idle_idx = 0
+            self.idle_next = t + float(self.cfg.get("idle_gap") or 10.0)
             return
-        sw = self.cfg.get("idle_switch") or [10.0]
-        self.idle_idx = (self.idle_idx + 1) % len(frames)
-        self.idle_next = t + float(sw[self.idle_idx % len(sw)])
+        for i, egg in enumerate(self.cfg["theme"].get("easter_eggs") or []):
+            if t >= self._egg_ready[i] and random.random() < float(egg.get("chance") or 0):
+                self.egg = egg["file"]          # 彩蛋顶掉这一轮普通 idle 动画
+                self.egg_until = t + float(egg.get("sec") or 15.0)
+                self._egg_ready[i] = t + float(egg.get("cooldown_sec") or 1800.0)
+                self.idle_next = self.egg_until
+                return
+        n = len(anims)
+        pick = random.randrange(n)
+        if n > 1 and pick == self._last_idle:
+            pick = (pick + 1) % n               # 不连着重复同一张
+        self._last_idle = pick
+        self.idle_idx = pick + 1
+        self.idle_next = t + float(anims[pick].get("sec") or 6.0)
 
     # ------------------------------------------------ 内部
     def _enter(self, st: str, t: float, hold: float | None = None) -> None:
+        self.stage = ""                         # 状态一变，哈欠 / 倒下 / 醒来都作废
         self.state = st
         self._since = t
         self._hold_until = t + (self.cfg["min_hold"] if hold is None else hold)

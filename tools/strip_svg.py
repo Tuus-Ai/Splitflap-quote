@@ -1,6 +1,7 @@
-"""把 clawd SVG 剥掉 <style>（AGPL 动画代码），只留角色几何（Anthropic 素材），供 webview 用。
+"""可选工具：把 clawd SVG 剥掉 <style>，只留角色几何，输出到 pet/assets/clawd-static/。
 
-我的动画在 pet/web/pet.css 里自己写。跑：python tools/strip_svg.py
+运行时**不用**它 —— 原版观感来自 SVG 内嵌的动画 CSS，pet/web 直接用未修改的 SVG。
+只有想要静态素材时才跑：python tools/strip_svg.py
 """
 from __future__ import annotations
 
@@ -8,7 +9,7 @@ import re
 from pathlib import Path
 
 SRC = Path("_raw_clawd_svg")
-OUT = Path("pet/assets/clawd")
+OUT = Path("pet/assets/clawd-static")   # 运行时用原版 SVG（内嵌 <style> 才是动画来源），剥过的另存，别覆盖
 
 MAP = {
     "idle": "clawd-idle-follow.svg",

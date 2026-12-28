@@ -358,13 +358,13 @@ pywebview + WebView2 渲染 SVG/CSS 动画和状态机；主程序**不 import p
 | 涨超 3% | success |
 | 收盘；或空闲 60 秒 → 打盹 20 秒 → 睡着 | sleeping |
 
-双击桌宠会跳一下并换成问号表情；鼠标在 3 秒内连续转够 5 圈才会晕（慢转、停顿后重转、来回甩都不算），晕 5.5 秒（不改逻辑状态，冷却 7 秒，头上 5 颗金星绕圈）。眼睛跟着鼠标转，身体也会朝鼠标方向轻轻晃一下，每 4–7 秒眨一次眼；悬停显示手型光标，按住时变移动光标（握住感），拖拽中角色挤眼 `> <` + 轻微压扁，松手恢复。
+单击播原版 click-left / click-right（点左半边还是右半边），1.5 秒内连点三次会烦（annoyed）；双击播 double；拖拽时换成 react-drag（挤眼 `> <` + 晃腿）。鼠标在 3 秒内连续转够 5 圈才会晕（慢转、停顿后重转、来回甩都不算），晕 6 秒（不改逻辑状态，冷却 7 秒，头上 5 颗金星绕圈）。眼睛跟着鼠标转（偏移量是 SVG 用户坐标，最大 3，身体和地面阴影按 0.33 / 0.3 跟着挪），眨眼和呼吸都是 SVG 自带的动画；悬停显示手型光标，按住时变移动光标。
 
-**空闲随机**：idle 时在待机帧之间轮换（follow 10s → look 6.5s → 气泡 13.5s → 读书 14s，对齐原版节奏），只换画面不改逻辑状态，眼睛追踪 / 眨眼 / 轻晃照常，重要提醒随时打断。
+**空闲动画**：基础待机帧停 10 秒 → 随机播一个原版 idle 动画（look 6.5s / 吹泡泡 13.5s / 读书 14s）→ 回基础帧；只换画面不改逻辑状态，眼睛追踪 / 眨眼 / 呼吸照常，重要提醒随时打断。靠屏幕右半边时泡泡帧会镜像。
 
-**气泡**：默认不显示，状态变化只更新文案。单击桌宠显示当前气泡；再单击、点气泡和桌宠之外的地方、或 4 秒无操作都会自动收起。气泡最右侧有个图钉 📌：点一下钉住（不再自动收起，状态变化时内容照常更新），再点取消。重要提醒（approval / error / 涨跌阈值 / 趋势信号）会自动弹一次并停留 6 秒，可在右键「桌宠」里关掉。气泡是固定尺寸（简略 1 行、详细 2 行，行高 14），文案超宽自动换行、超出行数用 … 截断，位置和大小不随文案长短变；**显示在角色下方、白底深字**，圆角 6 + 很淡的细描边 + 指向角色的小尾巴，出现时从下方滑上来。单击还会轻跳一下。
+**气泡**：默认不显示，状态变化只更新文案。单击桌宠显示当前气泡；再单击、点气泡和桌宠之外的地方、或 4 秒无操作都会自动收起。气泡最右侧有个图钉 📌：点一下钉住（不再自动收起，状态变化时内容照常更新），再点取消。重要提醒（approval / error / 涨跌阈值 / 趋势信号）会自动弹一次并停留 6 秒，可在右键「桌宠」里关掉。气泡是固定尺寸（简略 1 行、详细 2 行，行高 14），文案超宽自动换行、超出行数用 … 截断，位置和大小不随文案长短变；**显示在角色下方、白底深字**，圆角 6 + 很淡的细描边 + 指向角色的小尾巴。
 
-**极简 / 吸附**：把桌宠拖到屏幕左边缘或右边缘会切换成 clawd-mini 造型（半露在屏幕边外，约一半可见，不缩放完整角色、不画气泡），点一下展开回完整角色；拖到别处松开就是普通大小。菜单里「极简模式」开关可强制吸附到最近一边。只管左右，不做上下。
+**极简 / 吸附**：把桌宠拖到屏幕左边缘或右边缘会切到 mini 造型（mini-idle / mini-typing / mini-alert / mini-happy / mini-sleep），**同一尺寸裁切**：按原版 `offsetRatio 0.486` 把角色近一半推出屏幕，不缩放、不画气泡；点一下展开回完整角色，拖到别处松开就是普通大小。菜单里「极简模式」开关可强制吸附到最近一边。只管左右，不做上下。
 
 **事件**：行情刷新、涨跌越阈值、趋势信号翻转、市场状态切换时发内部事件，桌宠订阅它们：
 
@@ -381,7 +381,7 @@ pywebview + WebView2 渲染 SVG/CSS 动画和状态机；主程序**不 import p
 curl -X POST 127.0.0.1:8765 -d '{"type":"quote.threshold","message":"⚠️ 茅台跌破 1500","symbol":"sh600519","level":"warn"}'
 ```
 
-**换角色**：把 SVG 放进任意目录，改 `pet/config.py` 的 `theme`（`dir` / `frames`），或写进 `settings.json` 的 `pet.theme`；眼睛追踪靠 SVG 里的 `#eyes-js` / `.eyes-*` 元素自动识别。仓库自带的 Clawd 素材由 clawd-on-desk 的 SVG 用 `tools/strip_svg.py` 剥掉 `<style>`（AGPL 动画代码）得到，动画在 `pet/web/pet.css` 里自己写，详见 `pet/assets/clawd/ASSETS-NOTICE.md`。
+**换角色**：把 SVG 放进任意目录，改 `pet/config.py` 的 `theme`（`dir` / `frames` / `mini` / `idle_animations` / `reactions`），或写进 `settings.json` 的 `pet.theme`。仓库自带的 Clawd 素材是 clawd-on-desk 的**原始 SVG（未修改）**：呼吸、眨眼、摆臂和各状态的小剧场都来自 SVG 内嵌的 `<style>`，桌宠只负责换帧、平移 `#eyes-js` / `#body-js` / `#shadow-js`（眼睛跟随）和量命中矩形（原版 `hitBoxes`）。节奏参数（idle 动画时长、reactions 时长、mini 的 `offset_ratio`、眼睛 `max_offset`）都取自原版 `themes/clawd/theme.json`，详见 `pet/assets/clawd/ASSETS-NOTICE.md`。
 
 ---
 
@@ -426,9 +426,9 @@ curl -X POST 127.0.0.1:8765 -d '{"type":"quote.threshold","message":"⚠️ 茅�
 
 [MIT](LICENSE) © 2026 Tuus-Ai
 
-桌宠模块（`pet/`、`tools/strip_svg.py`）同为 MIT：行为设计（状态种类、切换节奏、眼球追踪思路）参考了 [clawd-on-desk](https://github.com/rullerzhou-afk/clawd-on-desk)（AGPL），代码为独立实现，未复制其源码。
+桌宠模块的**代码**（`pet/`、`tools/`、主程序里的桌宠钩子）同为 MIT：行为设计（状态种类、切换节奏、眼球追踪、主题参数）参考了 [clawd-on-desk](https://github.com/rullerzhou-afk/clawd-on-desk)（AGPL），代码为独立实现，未复制其源码。
 
-Clawd 角色素材归 Anthropic 所有，本项目是非官方粉丝项目，素材**不在 MIT 范围内**，详见 `pet/assets/clawd/ASSETS-NOTICE.md`；仓库里只放 Clawd，不打包其他角色。换成原创角色只需改 `theme` 配置。
+仓库自带的 **Clawd SVG 素材及其内嵌的动画样式**直接来自 clawd-on-desk 仓库，角色版权归 Anthropic / 原作者：它们**不在 MIT 范围内**，本项目是非官方粉丝项目，与 Anthropic 无关联、未获其背书。仓库里只放 Clawd，不打包 Calico / Cloudling 等其他角色；`tools/strip_svg.py` 剥掉内嵌样式的版本输出到 `pet/assets/clawd-static/`，不覆盖运行时素材。详见 `pet/assets/clawd/ASSETS-NOTICE.md`。
 
 ---
 
