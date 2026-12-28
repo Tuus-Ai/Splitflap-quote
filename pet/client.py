@@ -21,7 +21,8 @@ class PetClient:
         self.on_menu = on_menu
         self.on_cfg_set = on_cfg_set      # 桌宠进程改了设置（比如点 mini 解锁极简）时回调主程序
         self.mini = 0
-        self._char = [0.0, 0.0, 0.0, 0.0]
+        self._char = [0.0, 0.0, 0.0, 0.0]     # 本体命中框
+        self._win = [0.0, 0.0, 0.0, 0.0]      # 窗口/元素框（点透明空白不误缩主卡片用）
         self._server = ipc.Server()
         self._server.start()
         self._proc = None
@@ -30,20 +31,29 @@ class PetClient:
         threading.Thread(target=self._recv_loop, daemon=True).start()
 
     def _kill_stale_workers(self):
-        """清理同 exe 的旧 worker（--pet-worker 是本项目独有，父进程不是我的都算旧的）。"""
+        """清理同 exe 的旧 worker（--pet-worker 是本项目独有，父进程不是我的都算旧的）。
+        PowerShell/WMI 慢，CREATE_NO_WINDOW 防黑框；后台线程跑，别阻塞主线程。"""
         try:
+            si = None
+            flags = 0
+            if os.name == "nt":
+                flags = subprocess.CREATE_NO_WINDOW
+                si = subprocess.STARTUPINFO()
+                si.dwFlags |= subprocess.STARTF_USESHOWWINDOW
+                si.wShowWindow = 0
             me = os.getpid()
             subprocess.run(
                 ["powershell", "-NoProfile", "-Command",
                  "Get-CimInstance Win32_Process | Where-Object { "
                  "$_.CommandLine -like '*--pet-worker*' -and $_.ParentProcessId -ne " + str(me) + " } | "
                  "ForEach-Object { Stop-Process -Id $_.ProcessId -Force }"],
-                capture_output=True, timeout=10)
+                capture_output=True, timeout=10, creationflags=flags, startupinfo=si)
         except Exception:
             pass
 
     def _start_worker(self):
-        self._kill_stale_workers()
+        # 先 spawn（快、不阻塞），旧 worker 清理放后台线程（父进程不是我的才清，不误杀新 worker）
+        threading.Thread(target=self._kill_stale_workers, daemon=True).start()
         if getattr(sys, "frozen", False):
             cmd = [sys.executable, "--pet-worker", "--pet-port", str(self._server._port),
                    "--pet-parent-pid", str(os.getpid())]
@@ -73,6 +83,7 @@ class PetClient:
                 k = msg.get("t")
                 if k == "geom":
                     self._char = list(msg.get("char") or [0, 0, 0, 0])
+                    self._win = list(msg.get("win") or msg.get("char") or [0, 0, 0, 0])
                     self.mini = 1 if msg.get("mini") else 0
                 elif k == "menu" and self.on_menu is not None:
                     self.on_menu(int(msg.get("x", 0)), int(msg.get("y", 0)))
@@ -97,7 +108,13 @@ class PetClient:
         self._server.send({"t": "cfg", "cfg": cfg})
 
     def hit(self, x: int, y: int) -> bool:
+        """点的是不是角色本体（身体/手脚/眼睛）。"""
         l, t, w, h = self._char
+        return w > 0 and l <= x <= l + w and t <= y <= t + h
+
+    def in_window(self, x: int, y: int) -> bool:
+        """点的是不是桌宠窗口区域（含透明/空白，用于不误缩主卡片）。"""
+        l, t, w, h = self._win
         return w > 0 and l <= x <= l + w and t <= y <= t + h
 
     def set_input(self, on: bool):
@@ -112,6 +129,10 @@ class PetClient:
 
     def snap_to_nearest_edge(self):
         self._server.send({"t": "ctrl", "c": "mini", "v": True})
+
+    def set_topmost(self, on: bool):
+        """菜单开着时把桌宠窗口降下来（不被 topmost 挡住菜单），关菜单再恢复。"""
+        self._server.send({"t": "ctrl", "c": "topmost", "v": bool(on)})
 
     def _exit_mini(self):
         self._server.send({"t": "ctrl", "c": "mini", "v": False})

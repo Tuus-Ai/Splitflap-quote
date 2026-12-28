@@ -17,6 +17,7 @@ var els = {
 
 var cur = { name: null, lay: null };
 var mouse = { down: false, moved: false, sx: 0, sy: 0 };
+var bodyRect = [0, 0, 0, 0];      // 本体命中框（client 坐标），只在里面才响应按下/拖拽
 
 function showSvg(file) {
   var t = document.getElementById('sv-' + file.replace(/\.svg$/, ''));
@@ -55,6 +56,9 @@ function reportGeometry() {
   var info = [window.screenX, window.screenY, window.devicePixelRatio, innerWidth, innerHeight];
   if (!svg) { a.report_geometry([0, 0, 0, 0], [0, 0, 0, 0], info, null); return; }
   var r = svg.getBoundingClientRect();
+  // getScreenCTM 在这个 WebView2 里返回的是 client/视口坐标（和 getBoundingClientRect 同系），
+  // 别再减 window.screenX/screenY —— 减了会让 inBody 判断偏移、mini 贴边时点不到本体。
+  bodyRect = hitRect(svg, cur.name);
   var bub = null;
   if (els.bubble.classList.contains('show')) {
     var br = els.bubble.getBoundingClientRect();
@@ -110,8 +114,14 @@ els.stage.addEventListener('mouseleave', function () { document.body.classList.r
 
 // 双击自己判（WebView2 里 preventDefault 后的 dblclick 不可靠）：400ms 内两次按下且几乎没挪动
 var lastDown = 0, lastX = 0, lastY = 0;
+function inBody(x, y) {
+  return x >= bodyRect[0] && x <= bodyRect[0] + bodyRect[2] &&
+         y >= bodyRect[1] && y <= bodyRect[1] + bodyRect[3];
+}
+
 els.stage.addEventListener('mousedown', function (e) {
   if (e.button !== 0) return;                 // 右键只出菜单，不算拖拽
+  if (!inBody(e.clientX, e.clientY)) return;  // 点空白/外溢/透明不算命中本体
   var now = Date.now(), a = getApi();
   if (a && now - lastDown < 400 && Math.abs(e.screenX - lastX) + Math.abs(e.screenY - lastY) < 6) {
     a.on_double(e.screenX, e.screenY);

@@ -1778,35 +1778,43 @@ class QuoteWidget:
         return m
 
     def _pet_menu_at(self, x, y):
-        """桌宠右键菜单：和主卡片 _menu 一样用 tk_popup（阻塞 + grab），菜单项能点、
-        点外面 / Esc / 再右键由 grab 原生关闭。"""
+        """桌宠右键菜单：m.post（不阻塞）+ grab_set_global，菜单窗口提为 topmost（桌宠是
+        topmost 会挡菜单，但别 hide 桌宠 —— 不然角色消失）。关闭由 _poll_pet_menu 管。"""
         if self._pet_menu is not None or time.time() < self._pet_menu_closed_at:
             self._close_pet_menu()              # 还开着 / 刚关：这次右键只负责关
             return
         m = self._build_pet_menu()
         self._pet_menu = m
-        self._menu_guard_until = time.time() + 15.0   # 菜单开着时点桌面不算「点窗口外」
+        self._menu_guard_until = time.time() + 120.0  # 菜单开着时点桌面不算「点窗口外」
         self._pet_input(False)                        # 菜单开着时桌宠不响应点击
-        if self._pet is not None:
-            self._pet.hide()                          # 桌宠窗口是 topmost，会挡住菜单点击；先藏起来
-        time.sleep(0.15)                              # 等 IPC 把桌宠藏起来（worker 循环 ~30ms）
+        m.post(int(x), int(y))
+        self._pet_menu_topmost()                      # 把菜单窗口提为 topmost（桌宠是 topmost）
         try:
-            m.tk_popup(int(x), int(y))                # 阻塞到菜单关掉（同主卡片）
-        finally:
-            try:
-                m.grab_release()
-            except Exception:
-                pass
-            try:
-                m.destroy()
-            except Exception:
-                pass
-        self._pet_menu = None
-        self._pet_menu_closed_at = time.time() + 0.3
-        self._menu_guard_until = time.time() + 0.4
-        self._pet_input(True)
-        if self._pet is not None and self._v_pet_vis.get():
-            self._pet.show()                          # 菜单关了再显示桌宠
+            m.grab_set_global()                       # 让菜单项收得到点击，点外面/Esc 自动收
+        except Exception:
+            pass
+        self.root.after(50, self._poll_pet_menu)
+
+    def _pet_menu_topmost(self):
+        """找到桌宠菜单的 TkMenu 窗口，提为 topmost（桌宠窗口是 topmost，会盖住普通菜单）。"""
+        try:
+            u = ctypes.windll.user32
+            pid = ctypes.windll.kernel32.GetCurrentProcessId()
+            HWND_TOPMOST = -1
+            SWP_NOMOVE = 0x2; SWP_NOSIZE = 0x1; SWP_NOACTIVATE = 0x10
+            @ctypes.WINFUNCTYPE(ctypes.c_bool, ctypes.c_void_p, ctypes.c_void_p)
+            def cb(hwnd, _):
+                pp = ctypes.c_uint32()
+                u.GetWindowThreadProcessId(hwnd, ctypes.byref(pp))
+                cls = ctypes.create_unicode_buffer(64)
+                u.GetClassNameW(hwnd, cls, 64)
+                if pp.value == pid and cls.value == "TkMenu":
+                    u.SetWindowPos(hwnd, HWND_TOPMOST, 0, 0, 0, 0,
+                                   SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE)
+                return True
+            u.EnumWindows(cb, 0)
+        except Exception:
+            pass
 
     def _pet_cmd(self, fn):
         """菜单项命令：直接执行；tk_popup 会在命令返回后自己收起菜单。
@@ -1827,6 +1835,20 @@ class QuoteWidget:
         self._pet_menu_closed_at = time.time() + 0.3
         self._menu_guard_until = time.time() + 0.4
         self._pet_input(True)
+        if self._pet is not None:
+            self._pet.set_topmost(True)
+
+    def _poll_pet_menu(self):
+        """菜单开着时：Esc / 再右键 / 点外面 / 选完项，grab 一释放就收掉。"""
+        if self._pet_menu is None:
+            return
+        if self.root.grab_current() is None:          # 菜单被关（任何方式）grab 就释放
+            self._close_pet_menu()
+            return
+        if time.time() > self._menu_guard_until:      # 兜底：开太久强制收
+            self._close_pet_menu()
+            return
+        self.root.after(50, self._poll_pet_menu)
 
     def _pet_input(self, on: bool):
         """菜单开着时别让桌宠响应点击 —— 点桌面 / 点桌宠关菜单不该触发它的交互。"""
@@ -2520,8 +2542,8 @@ class QuoteWidget:
                         or self.root.winfo_id())
                 rc = wintypes.RECT()
                 ctypes.windll.user32.GetWindowRect(hwnd, ctypes.byref(rc))
-                if self._pet is not None and self._pet.hit(pt.x, pt.y):
-                    pass                      # 点的是桌宠，不算「窗口外」
+                if self._pet is not None and self._pet.in_window(pt.x, pt.y):
+                    pass                      # 点的是桌宠窗口（含透明空白），不算「窗口外」
                 elif not (rc.left <= pt.x < rc.right and rc.top <= pt.y < rc.bottom):
                     self._minimize_to_tray()
         except Exception:

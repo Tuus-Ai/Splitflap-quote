@@ -275,7 +275,7 @@ class PetWindow:
         eye = self.cfg["theme"]["eye"]
         c = self.geom_win()
         eyes = [c[0] + c[2] * eye["ratio_x"], c[1] + c[3] * eye["ratio_y"]]
-        self.on_geometry(self.hit_rect(), eyes, bool(self.mini))
+        self.on_geometry(self.hit_rect(), eyes, bool(self.mini), self.geom_win())
         if self.on_debug is not None:
             self.on_debug({"css": self._char_css, "inner": self._inner, "scale": self._scale,
                            "pos": self._pos, "title": self._web_title, "art": self._art_now,
@@ -538,6 +538,8 @@ class PetWindow:
                 self._exit_mini()
         elif c == "input":
             self._input_on = bool(v)
+        elif c == "topmost":
+            self.set_topmost(bool(v))
         elif c == "quit":
             self.close()
 
@@ -701,6 +703,22 @@ class PetWindow:
         if unlock and self.on_cfg_set:
             self.on_cfg_set("mini_mode", False)
         self._report_geom()
+
+    def set_topmost(self, on: bool):
+        """菜单开着时把桌宠窗口降下来（去 WS_EX_TOPMOST），菜单关了再恢复，别用 hide（会闪）。"""
+        if self._sync_hwnd() is None:
+            return
+        try:
+            ex = user32.GetWindowLongW(self._hwnd, GWL_EXSTYLE)
+            if on:
+                ex |= 0x8                            # WS_EX_TOPMOST
+            else:
+                ex &= ~0x8
+            user32.SetWindowLongW(self._hwnd, GWL_EXSTYLE, ex)
+            user32.SetWindowPos(self._hwnd, (-1 if on else -2), 0, 0, 0, 0,
+                                SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_FRAMECHANGED)
+        except Exception:
+            pass
 
     def show(self):
         try:
