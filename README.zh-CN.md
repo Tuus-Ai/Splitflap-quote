@@ -321,11 +321,67 @@ powershell -ExecutionPolicy Bypass -File .\build.ps1
 
 > 打包前先关掉正在运行的小窗 —— exe 被占用时 PyInstaller 会写到一半失败。
 
+> `build.ps1` 里的 `--add-data pet\assets` / `--add-data pet\web` 和 `--collect-all pywebview` / `clr_loader` / `pythonnet` 别删：
+> 去掉后 exe 里的桌宠进程读不到素材和页面、起不来（主程序本身不受影响，只是桌宠出不来）。
+> 打包后素材从 `sys._MEIPASS` 读（`pet/window.py:_res`）。
+
 ### 重新生成 README 素材
 
 ```bash
 python tools/make_readme_assets.py
 ```
+
+---
+
+## 桌宠（可选）
+
+一只 Clawd 趴在桌面角落跟着行情换状态。**默认关闭**，关着时程序行为和原来完全一样。
+
+**架构（独立进程）**：桌宠是**独立进程** —— 主程序用 `--pet-worker --pet-port N` 把它拉起来，它自己跑
+pywebview + WebView2 渲染 SVG/CSS 动画和状态机；主程序**不 import pywebview**，只通过本地 IPC
+（`127.0.0.1`，按行分隔的 JSON）发事件、收几何和右键菜单请求。桌宠进程崩了、被杀掉或机器上没有 WebView2 运行时，
+主程序照常跑，只是桌宠没了。依赖 `pywebview` + `pythonnet`（都在 `requirements.txt` 里，只有启用桌宠时才用到）。
+命中用桌宠进程回报的**实际绘制内容包围盒**（矩形命中，同原版），窗口区域也只覆盖有内容的地方，透明留白不会挡住后面的程序。
+
+**开关**：右键卡片 →「桌宠」→ 勾「桌宠模块」。主卡片的「桌宠」级联只保留两个总开关（模块 / 显示），其余都放到**桌宠自己的右键菜单**里（对齐原版，避免重复）：显示/隐藏、极简模式、免打扰、会议模式、气泡（简略/详细/隐藏）、重要提醒自动弹、桌宠模块、退出。缩进托盘后，托盘菜单里也有「桌宠：显示/隐藏」。开关写进 `%LOCALAPPDATA%\Splitflap-quote\settings.json` 的 `pet` 键，下次启动沿用。
+
+**状态**（节奏参数都在 `pet/config.py`，可被 `settings.json` 的 `pet` 覆盖）：
+
+| 行情事件 | 桌宠状态 |
+|---|---|
+| 行情平稳 | idle |
+| 拉取行情中 | thinking |
+| 10 秒内连续刷新（连续换股） | working |
+| 开盘盯盘 / 你在换股、改自选 | editing |
+| 跌超 2% | approval |
+| 跌超 5% / 行情获取失败 | error |
+| 涨超 3% | success |
+| 收盘；或空闲 60 秒 → 打盹 20 秒 → 睡着 | sleeping |
+
+双击桌宠会跳一下并换成问号表情；鼠标在 3 秒内连续转够 5 圈才会晕（慢转、停顿后重转、来回甩都不算），晕 5.5 秒（不改逻辑状态，冷却 7 秒，头上 5 颗金星绕圈）。眼睛跟着鼠标转，身体也会朝鼠标方向轻轻晃一下，每 4–7 秒眨一次眼；悬停显示手型光标，按住时变移动光标（握住感），拖拽中角色挤眼 `> <` + 轻微压扁，松手恢复。
+
+**空闲随机**：idle 时在待机帧之间轮换（follow 10s → look 6.5s → 气泡 13.5s → 读书 14s，对齐原版节奏），只换画面不改逻辑状态，眼睛追踪 / 眨眼 / 轻晃照常，重要提醒随时打断。
+
+**气泡**：默认不显示，状态变化只更新文案。单击桌宠显示当前气泡；再单击、点气泡和桌宠之外的地方、或 4 秒无操作都会自动收起。气泡最右侧有个图钉 📌：点一下钉住（不再自动收起，状态变化时内容照常更新），再点取消。重要提醒（approval / error / 涨跌阈值 / 趋势信号）会自动弹一次并停留 6 秒，可在右键「桌宠」里关掉。气泡是固定尺寸（简略 1 行、详细 2 行，行高 14），文案超宽自动换行、超出行数用 … 截断，位置和大小不随文案长短变；**显示在角色下方、白底深字**，圆角 6 + 很淡的细描边 + 指向角色的小尾巴，出现时从下方滑上来。单击还会轻跳一下。
+
+**极简 / 吸附**：把桌宠拖到屏幕左边缘或右边缘会切换成 clawd-mini 造型（半露在屏幕边外，约一半可见，不缩放完整角色、不画气泡），点一下展开回完整角色；拖到别处松开就是普通大小。菜单里「极简模式」开关可强制吸附到最近一边。只管左右，不做上下。
+
+**事件**：行情刷新、涨跌越阈值、趋势信号翻转、市场状态切换时发内部事件，桌宠订阅它们：
+
+```json
+{ "type": "quote.threshold", "message": "⚠️ 贵州茅台 -5.50%", "symbol": "sh600519", "ts": 1766620800.0,
+  "level": "error", "data": { "icon": "🚨", "name": "贵州茅台", "price": "1410.00", "pct": "-5.50%" } }
+```
+
+`type`：`quote.refresh.start` / `quote.refresh.ok` / `quote.error` / `quote.threshold` / `signal.flip` / `market.state` / `user.edit`。`level`（可选）：`info` / `warn` / `error` / `success`；`data`（可选）：气泡模板用的字段。涨跌阈值和趋势信号都做了去抖：同一级别只发一次，回落后再穿越才再发。
+
+**本地接收端点（默认关）**：`settings.json` 里给 `pet.sink_port` 填个端口（>0）才启动，只听 `127.0.0.1`，`POST` 一条上面那种 JSON 就能驱动桌宠（body 上限 64KB，解析失败丢弃）。没有 UI，也**没有鉴权**——只靠 `127.0.0.1` 兜底，同一台机器上的任何进程都能发事件驱动桌宠；不需要就留空（默认关闭）。
+
+```bash
+curl -X POST 127.0.0.1:8765 -d '{"type":"quote.threshold","message":"⚠️ 茅台跌破 1500","symbol":"sh600519","level":"warn"}'
+```
+
+**换角色**：把 SVG 放进任意目录，改 `pet/config.py` 的 `theme`（`dir` / `frames`），或写进 `settings.json` 的 `pet.theme`；眼睛追踪靠 SVG 里的 `#eyes-js` / `.eyes-*` 元素自动识别。仓库自带的 Clawd 素材由 clawd-on-desk 的 SVG 用 `tools/strip_svg.py` 剥掉 `<style>`（AGPL 动画代码）得到，动画在 `pet/web/pet.css` 里自己写，详见 `pet/assets/clawd/ASSETS-NOTICE.md`。
 
 ---
 
@@ -354,7 +410,7 @@ python tools/make_readme_assets.py
 
 ## 开发说明
 
-单文件 `splitflap_quote.py`，约 2200 行，无框架。
+单文件 `splitflap_quote.py`，约 3700 行，无框架；另有一个可选的 `pet/` 包（桌宠，默认不启用）。
 
 **渲染**：整张卡片用 Pillow 画成一张 RGBA 图，再贴到 tkinter Canvas（tkinter 画不出圆角、翻牌格、渐变）。先按 2× 超采样绘制，再用 BOX 滤镜缩到物理像素 —— 不用 LANCZOS，因为它缩小 2× 时会在高对比边缘产生振铃。
 
@@ -369,6 +425,10 @@ python tools/make_readme_assets.py
 ## 许可证
 
 [MIT](LICENSE) © 2026 Tuus-Ai
+
+桌宠模块（`pet/`、`tools/strip_svg.py`）同为 MIT：行为设计（状态种类、切换节奏、眼球追踪思路）参考了 [clawd-on-desk](https://github.com/rullerzhou-afk/clawd-on-desk)（AGPL），代码为独立实现，未复制其源码。
+
+Clawd 角色素材归 Anthropic 所有，本项目是非官方粉丝项目，素材**不在 MIT 范围内**，详见 `pet/assets/clawd/ASSETS-NOTICE.md`；仓库里只放 Clawd，不打包其他角色。换成原创角色只需改 `theme` 配置。
 
 ---
 

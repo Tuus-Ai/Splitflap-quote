@@ -51,6 +51,8 @@ from pathlib import Path
 import numpy as np
 from PIL import Image, ImageDraw, ImageFont
 
+from pet import config as pet_config   # 桌宠配置（纯数据，不拉起窗口）
+
 # ---- Win32：无边框（去标题栏）但保留任务栏最小化 ----
 GWL_STYLE = -16
 GWL_EXSTYLE = -20
@@ -111,16 +113,6 @@ def make_layered(hwnd):
         print(f"[widget] 分层窗口设置失败: {exc}", file=sys.stderr)
         return False
 
-
-# Windows DPI 感知：必须在建 Tk 窗口之前调用。
-# 否则画布按逻辑像素、窗口按物理像素开，右侧会被裁掉一截。
-try:
-    ctypes.windll.shcore.SetProcessDpiAwareness(1)
-except Exception:
-    try:
-        ctypes.windll.user32.SetProcessDPIAware()
-    except Exception:
-        pass
 
 UA = {"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64)",
       "Referer": "https://gu.qq.com/"}
@@ -1466,6 +1458,20 @@ class QuoteWidget:
         self._was_viewable = False  # 上一轮窗口是否可见（防止托盘恢复时误判）
         self._clock_sig = None      # 市场状态 / 时段 / 倒计时签名（变化才重绘）
         self._last_market_state = None
+        # 桌宠：可选模块，默认关闭 —— 关着时 _emit 全是空操作，行为与原版一致
+        self._pet = None
+        self._bus = None
+        self._sink = None
+        self._pet_cfg = pet_config.load(_st.get("pet"))
+        self._v_pet = tk.BooleanVar(value=self._pet_cfg["enabled"])
+        self._v_pet_vis = tk.BooleanVar(value=self._pet_cfg["visible"])
+        self._v_bubble = tk.StringVar(value=self._pet_cfg["bubble"])
+        self._v_bubble_auto = tk.BooleanVar(value=self._pet_cfg["bubble_auto_alert"])
+        self._v_dnd = tk.BooleanVar(value=self._pet_cfg["dnd"])
+        self._v_meeting = tk.BooleanVar(value=self._pet_cfg["meeting"])
+        self._v_mini = tk.BooleanVar(value=self._pet_cfg["mini_mode"])
+        if self._pet_cfg["enabled"]:
+            self._pet_start()
         self._place()
         self.draw()                     # 先把第一帧画出来，显示时不会是空白
         # 先把 Tk 顶层外壳建出来：仍处于 withdrawn + alpha=0，此时去边框/定位，
@@ -1643,17 +1649,12 @@ class QuoteWidget:
         self._snow_clear()
         self.root.withdraw()
         if self._tray is None:
-            menu = pystray.Menu(
-                pystray.MenuItem("恢复显示",
-                                 lambda: self.root.after(0, self._restore_from_tray),
-                                 default=True),
-                pystray.MenuItem("退出", lambda: self.root.after(0, self._quit)),
-            )
             self._tray = pystray.Icon("行情小窗", _tray_icon(), self._tray_tip_text(),
-                                      menu=menu)
+                                      menu=self._tray_menu())
             self._tray.run_detached()
         else:
             self._tray.title = self._tray_tip_text()
+            self._tray.menu = self._tray_menu()      # 桌宠开关变了，菜单项跟着变
 
     def _restore_from_tray(self):
         """从托盘恢复窗口。"""
@@ -1688,7 +1689,112 @@ class QuoteWidget:
             except Exception:
                 pass
             self._tray = None
+        if self._pet is not None:
+            self._pet_stop()
         self.root.destroy()
+
+    # ------------------------------------------------ 桌宠（可选模块）
+    def _pet_start(self):
+        """启动桌宠独立进程 + IPC 客户端。主程序不 import pywebview、不开 webview 线程。"""
+        from pet.events import SignalWatch, ThresholdWatch
+        from pet.client import PetClient
+        self._thr = ThresholdWatch(self._pet_cfg["thresholds"])
+        self._sig = SignalWatch()
+        self._pet = PetClient(self._pet_cfg,
+                              on_menu=lambda x, y: self.root.after(0, lambda: self._pet_menu_at(x, y)))
+
+    def _pet_stop(self):
+        self._pet.close()
+        self._pet = None
+
+    def _emit(self, type, message="", symbol="", level="info", **data):
+        if self._pet is not None:
+            self._pet.emit(type, message, symbol, level, **data)   # 走 IPC 发给桌宠进程
+
+    def _pet_on_quote(self, sym, period, info):
+        """行情到位：发「刷新完成」，涨跌越阈值 / 趋势信号翻转时各发一次。"""
+        if self._pet is None:
+            return
+        from pet.events import ICONS
+        name = info.get("name") or sym
+        px, pct, dec = info.get("price"), info.get("pct"), info_decimals(info, sym)
+        if not (isinstance(px, (int, float)) and isinstance(pct, (int, float))):
+            return
+        price, chg, pct_txt = fmt_price(px, dec), chg_text(px, info.get("prev"), dec), f"{pct:+.2f}%"
+        self._emit("quote.refresh.ok", f"{name} {pct_txt}", sym, name=name, price=price, chg=chg, pct=pct_txt)
+        lvl = self._thr.check(sym, pct)
+        if lvl:
+            self._emit("quote.threshold", f"{ICONS[lvl]} {name} {pct_txt}", sym, level=lvl,
+                       icon=ICONS[lvl], name=name, price=price, pct=pct_txt)
+        if period not in ("min", "d5") and self.kline:
+            tr = self._trend_data() or {}
+            side = self._sig.check(sym, period, self.kline, tr.get("bull", []), tr.get("bear", []))
+            if side:
+                self._emit("signal.flip", f"{side} 信号出现", sym, side=side, name=name, period=period)
+
+    def _on_pet_menu(self):
+        """右键「桌宠」级联：模块开关 / 显示隐藏 / 气泡模式，写回 settings.json。"""
+        cfg = self._pet_cfg
+        cfg["enabled"] = bool(self._v_pet.get())
+        cfg["visible"] = bool(self._v_pet_vis.get())
+        cfg["bubble"] = self._v_bubble.get()
+        cfg["bubble_auto_alert"] = bool(self._v_bubble_auto.get())
+        cfg["dnd"] = bool(self._v_dnd.get())
+        cfg["meeting"] = bool(self._v_meeting.get())
+        cfg["mini_mode"] = bool(self._v_mini.get())
+        st = load_settings()
+        p = st.get("pet") if isinstance(st.get("pet"), dict) else {}
+        p.update(enabled=cfg["enabled"], visible=cfg["visible"], bubble=cfg["bubble"],
+                 bubble_auto_alert=cfg["bubble_auto_alert"], dnd=cfg["dnd"],
+                 meeting=cfg["meeting"], mini_mode=cfg["mini_mode"])
+        st["pet"] = p
+        save_settings(st)                       # 先存：桌宠进程启动时读 settings.json
+        if cfg["enabled"] and self._pet is None:
+            self._pet_start()
+        elif not cfg["enabled"] and self._pet is not None:
+            self._pet_stop()
+        elif self._pet is not None:
+            self._pet.set_cfg(cfg)              # 运行时变更：显示/隐藏/气泡/极简等
+
+    def _pet_menu_at(self, x, y):
+        """桌宠右键菜单（极简，对齐原版）：核心开关 + 气泡 + 退出。"""
+        m = tk.Menu(self.root, tearoff=0, bg=PANEL, fg=TEXT, activebackground=LINE,
+                    activeforeground=TEXT, selectcolor=TEXT)
+        m.add_checkbutton(label="显示/隐藏", variable=self._v_pet_vis, command=self._on_pet_menu)
+        m.add_checkbutton(label="极简模式", variable=self._v_mini, command=self._on_pet_menu)
+        m.add_checkbutton(label="免打扰", variable=self._v_dnd, command=self._on_pet_menu)
+        m.add_checkbutton(label="会议模式", variable=self._v_meeting, command=self._on_pet_menu)
+        m.add_separator()
+        b = tk.Menu(m, tearoff=0, bg=PANEL, fg=TEXT, activebackground=LINE,
+                    activeforeground=TEXT, selectcolor=TEXT)
+        b.add_radiobutton(label="简略", variable=self._v_bubble, value="brief", command=self._on_pet_menu)
+        b.add_radiobutton(label="详细", variable=self._v_bubble, value="detail", command=self._on_pet_menu)
+        b.add_radiobutton(label="隐藏", variable=self._v_bubble, value="off", command=self._on_pet_menu)
+        m.add_cascade(label="气泡", menu=b)
+        m.add_checkbutton(label="重要提醒自动弹", variable=self._v_bubble_auto, command=self._on_pet_menu)
+        m.add_separator()
+        m.add_checkbutton(label="桌宠模块", variable=self._v_pet, command=self._on_pet_menu)
+        m.add_command(label="退出", command=self._quit)
+        self._menu_guard_until = time.time() + 15.0
+        try:
+            m.tk_popup(int(x), int(y))
+        finally:
+            m.grab_release()
+            self._menu_guard_until = time.time() + 0.4
+
+    def _pet_toggle_visible(self):
+        self._v_pet_vis.set(not self._v_pet_vis.get())
+        self._on_pet_menu()
+
+    def _tray_menu(self):
+        items = [pystray.MenuItem("恢复显示",
+                                  lambda: self.root.after(0, self._restore_from_tray),
+                                  default=True)]
+        if self._pet is not None:
+            items.append(pystray.MenuItem("桌宠：显示/隐藏",
+                                          lambda: self.root.after(0, self._pet_toggle_visible)))
+        items.append(pystray.MenuItem("退出", lambda: self.root.after(0, self._quit)))
+        return pystray.Menu(*items)
 
     def _menu(self, e):
         m = tk.Menu(self.root, tearoff=0, bg=PANEL, fg=TEXT, activebackground=LINE,
@@ -1721,6 +1827,11 @@ class QuoteWidget:
         sk.add_checkbutton(label="雪花飘落（很淡）", variable=self._v_snow,
                            command=self._on_skin_menu)
         m.add_cascade(label="皮肤", menu=sk)
+        pm = tk.Menu(m, tearoff=0, bg=PANEL, fg=TEXT, activebackground=LINE,
+                     activeforeground=TEXT, selectcolor=TEXT)
+        pm.add_checkbutton(label="桌宠模块", variable=self._v_pet, command=self._on_pet_menu)
+        pm.add_checkbutton(label="显示桌宠", variable=self._v_pet_vis, command=self._on_pet_menu)
+        m.add_cascade(label="桌宠", menu=pm)
         m.add_command(label="最小化到托盘", command=self._minimize_to_tray)
         m.add_separator()
         m.add_command(label="退出", command=self._quit)
@@ -1907,6 +2018,7 @@ class QuoteWidget:
             return
         self._reveal_watch(len(self.watch) - 1)
         self.notice = ""
+        self._emit("user.edit", "", sym)
         self.draw()
 
     def _remove_current(self):
@@ -1989,6 +2101,7 @@ class QuoteWidget:
     # ------------------------------------------------ 换股
     def _enter_edit(self):
         self.edit_mode = True
+        self._emit("user.edit", "", self.symbol)
         self.entry.focus_set()
         self.draw()
 
@@ -2123,6 +2236,7 @@ class QuoteWidget:
     def refresh(self):
         """后台线程抓行情，抓完回主线程刷新界面（不阻塞，切换不卡）。"""
         sym, period, kcount = self.symbol, self.period, self.kcount
+        self._emit("quote.refresh.start", "", sym)
         threading.Thread(target=self._fetch, args=(sym, period, kcount), daemon=True).start()
 
     def _fetch(self, sym, period, kcount):
@@ -2186,6 +2300,7 @@ class QuoteWidget:
             self.kline_full = kline_full
         self.err = ""
         self._watch_q[sym] = info
+        self._pet_on_quote(sym, period, info)
         self._chart_pts, self._chart_labels = compute_chart(
             period, series, prec, kline, info_decimals(info, sym))
         for i, (s, n) in enumerate(self.watch):
@@ -2210,6 +2325,7 @@ class QuoteWidget:
 
     def _on_fetch_err(self):
         self.err = "行情获取失败"
+        self._emit("quote.error", "行情获取失败", self.symbol)
         self.draw()
 
     def switch_to(self, sym):
@@ -2263,6 +2379,8 @@ class QuoteWidget:
             sig = (mk["state"], mk["session"], mk["countdown"])
             prev = self._last_market_state
             self._last_market_state = mk["state"]
+            if prev != mk["state"]:
+                self._emit("market.state", mk["state"], self.symbol, state=mk["state"])
             changed = sig != self._clock_sig
             self._clock_sig = sig
             if prev is not None and prev != mk["state"]:
@@ -2314,7 +2432,9 @@ class QuoteWidget:
                         or self.root.winfo_id())
                 rc = wintypes.RECT()
                 ctypes.windll.user32.GetWindowRect(hwnd, ctypes.byref(rc))
-                if not (rc.left <= pt.x < rc.right and rc.top <= pt.y < rc.bottom):
+                if self._pet is not None and self._pet.hit(pt.x, pt.y):
+                    pass                      # 点的是桌宠，不算「窗口外」
+                elif not (rc.left <= pt.x < rc.right and rc.top <= pt.y < rc.bottom):
                     self._minimize_to_tray()
         except Exception:
             pass
@@ -3557,7 +3677,22 @@ def main() -> int:
     ap.add_argument("--watchlist", help="逗号分隔的自选列表")
     ap.add_argument("--dump-render", metavar="PNG", help="只渲染卡片并保存到该文件后退出（自检用）")
     ap.add_argument("--debug", action="store_true", help="打印渲染诊断信息")
+    ap.add_argument("--pet-worker", action="store_true", help=argparse.SUPPRESS)   # 桌宠子进程内部用
+    ap.add_argument("--pet-port", type=int, help=argparse.SUPPRESS)
     args = ap.parse_args()
+
+    if args.pet_worker:                       # 桌宠独立进程：pywebview 自己管 DPI，不要设 DPI 感知
+        from pet.pet_process import run_worker
+        return run_worker(args.pet_port or 0)
+
+    # Windows DPI 感知：必须在建 Tk 窗口之前调用（worker 进程在上面已返回，不走到这里）
+    try:
+        ctypes.windll.shcore.SetProcessDpiAwareness(1)
+    except Exception:
+        try:
+            ctypes.windll.user32.SetProcessDPIAware()
+        except Exception:
+            pass
 
     if args.dump_render:
         import tempfile

@@ -321,11 +321,63 @@ powershell -ExecutionPolicy Bypass -File .\build.ps1
 
 > Close the running widget before packaging — if the exe is locked, PyInstaller fails halfway.
 
+> Do not drop `--add-data pet\assets` / `--add-data pet\web` or `--collect-all pywebview` / `clr_loader` / `pythonnet` from `build.ps1`:
+> without them the bundled pet process cannot read its assets or page and never starts (the main app is unaffected, you just get no pet).
+> In the packaged exe the assets are read from `sys._MEIPASS` (`pet/window.py:_res`).
+
 ### Regenerating the README assets
 
 ```bash
 python tools/make_readme_assets.py
 ```
+
+---
+
+## Desktop pet (optional)
+
+A small Clawd sits in the corner of the desktop and changes state with the market. **Off by default**; with it off the app behaves exactly as before.
+
+**Architecture (separate process)**: the pet is its **own process**, spawned by the main app with `--pet-worker --pet-port N`. It runs pywebview + WebView2 to render SVG/CSS animation and the state machine; the main app **never imports pywebview** and only talks to it over local IPC (`127.0.0.1`, newline-delimited JSON) to send events and receive geometry / right-click menu requests. If the pet process crashes, is killed, or the machine has no WebView2 runtime, the main app keeps running — you just lose the pet. Requires `pywebview` + `pythonnet` (both in `requirements.txt`, only used when the pet is enabled). Hit testing uses the **bounding box of what is actually painted** (rectangular hit, like the original), and the window region only covers painted content, so transparent margins never block clicks to the windows underneath.
+
+**Toggle**: right-click the card → "桌宠" → check "桌宠模块". The card's "桌宠" submenu keeps only the two master switches (module / visible); everything else lives in the **pet's own right-click menu** (matching the original, no duplication): show/hide, mini mode, do-not-disturb, meeting mode, bubble (brief/detailed/hidden), auto-pop alerts, module, quit. Once minimized to the tray, the tray menu also has "桌宠：显示/隐藏". The choice is stored under the `pet` key of `%LOCALAPPDATA%\Splitflap-quote\settings.json` and reused on the next launch.
+
+**States** (rhythm parameters live in `pet/config.py` and can be overridden by `pet` in `settings.json`):
+
+| Market event | Pet state |
+|---|---|
+| Calm quotes | idle |
+| Fetching quotes | thinking |
+| Two refreshes within 10s (switching symbols) | working |
+| Market open / you are editing the watchlist | editing |
+| Down more than 2% | approval |
+| Down more than 5% / quote fetch failed | error |
+| Up more than 3% | success |
+| Market closed; or idle 60s → drowsy 20s → asleep | sleeping |
+
+Double-clicking the pet makes it hop and switch to a question-mark face; circling the mouse 5 full turns within 3 seconds makes it dizzy for 5.5s (slow turns, restarting after a pause and back-and-forth wiggling do not count; the logical state is unchanged, with a 7s cooldown, and five stars spin above its head). The eyes follow the mouse, the body leans slightly toward it and it blinks every 4–7 seconds; hovering shows a hand cursor, pressing switches to a move cursor (grip), and while dragging the pet squints `> <` and squashes slightly, recovering on release.
+
+**Idle rotation**: while idle it cycles through idle frames (follow 10s → look 6.5s → bubble 13.5s → reading 14s, matching the original's rhythm). Only the picture changes, not the logical state; eye tracking, blinking and leaning keep working, and alerts interrupt at any time.
+
+**Bubble**: hidden by default — state changes only update the text. Click the pet to show the current bubble; clicking again, clicking outside the bubble and the pet, or 4 seconds without interaction hides it. The pin 📌 at the right end of the bubble pins it (no auto-hide; the content still updates on state changes); click again to unpin. Important alerts (approval / error / threshold / trend signal) pop once and stay for 6 seconds; this can be turned off in the right-click "桌宠" submenu. The bubble has a fixed size (1 line in brief, 2 in detailed, line height 14): long text wraps, text beyond the line count is truncated with …, and neither the position nor the size changes with the text. **It appears below the pet with a white background and dark text**, 6px corners, a very faint thin outline and a small tail pointing up at the pet, and slides into place when it appears. A single click also makes the pet hop.
+
+**Mini / edge snapping**: dragging the pet to the left or right screen edge switches it to the clawd-mini form (peeking about halfway out from the edge, not a scaled-down full character, no bubble); clicking it expands back to the full character. Dropping it anywhere else keeps the normal size. The "极简模式" menu toggle forces it to snap to the nearest edge. Left and right only, no top/bottom snapping.
+
+**Events**: quote refreshes, threshold crossings, trend-signal flips and market-state changes emit internal events that the pet subscribes to:
+
+```json
+{ "type": "quote.threshold", "message": "⚠️ 贵州茅台 -5.50%", "symbol": "sh600519", "ts": 1766620800.0,
+  "level": "error", "data": { "icon": "🚨", "name": "贵州茅台", "price": "1410.00", "pct": "-5.50%" } }
+```
+
+`type`: `quote.refresh.start` / `quote.refresh.ok` / `quote.error` / `quote.threshold` / `signal.flip` / `market.state` / `user.edit`. `level` (optional): `info` / `warn` / `error` / `success`; `data` (optional): fields used by the bubble templates. Thresholds and signals are de-bounced: one event per level, re-armed only after the value falls back and crosses again.
+
+**Local receiver (off by default)**: set `pet.sink_port` in `settings.json` to a port (>0) to start it. It listens on `127.0.0.1` only; `POST` one JSON event like the above to drive the pet (64KB body limit, unparsable payloads are dropped). There is no UI and **no authentication** — binding to `127.0.0.1` is the only protection, so any process on the same machine can drive the pet; leave the port unset to keep it off (the default).
+
+```bash
+curl -X POST 127.0.0.1:8765 -d '{"type":"quote.threshold","message":"⚠️ 茅台跌破 1500","symbol":"sh600519","level":"warn"}'
+```
+
+**Swapping the character**: put SVGs in any directory and change `theme` (`dir` / `frames`) in `pet/config.py`, or write `pet.theme` in `settings.json`; eye tracking picks up the `#eyes-js` / `.eyes-*` element automatically. The bundled Clawd assets come from the clawd-on-desk SVGs with `tools/strip_svg.py` (which strips their `<style>`, i.e. the AGPL animation code); the animation is written from scratch in `pet/web/pet.css`. See `pet/assets/clawd/ASSETS-NOTICE.md`.
 
 ---
 
@@ -354,7 +406,7 @@ python tools/make_readme_assets.py
 
 ## Development notes
 
-Single file `splitflap_quote.py`, about 2200 lines, no framework.
+Single file `splitflap_quote.py`, about 3700 lines, no framework; plus an optional `pet/` package (desktop pet, disabled by default).
 
 **Rendering**: the whole card is drawn with Pillow into one RGBA image and then pasted onto a tkinter Canvas (tkinter cannot draw rounded corners, flap cells or gradients). It is drawn at 2x supersampling and then shrunk to physical pixels with the BOX filter — not LANCZOS, because shrinking 2x with LANCZOS produces ringing on high-contrast edges.
 
@@ -369,6 +421,10 @@ Single file `splitflap_quote.py`, about 2200 lines, no framework.
 ## License
 
 [MIT](LICENSE) © 2026 Tuus-Ai
+
+The desktop-pet module (`pet/`, `tools/strip_svg.py`) is MIT as well: its behavior design (state set, switching rhythm, eye-tracking idea) was informed by [clawd-on-desk](https://github.com/rullerzhou-afk/clawd-on-desk) (AGPL), but the code is an independent implementation and none of its source was copied.
+
+The Clawd character assets belong to Anthropic. This is an unofficial fan project and the assets are **not covered by MIT** — see `pet/assets/clawd/ASSETS-NOTICE.md`. The repository ships Clawd only, no other characters. Switching to an original character only requires changing the `theme` config.
 
 ---
 

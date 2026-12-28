@@ -1,0 +1,64 @@
+/* 桌宠 web 层样式（自己写的动画，不用原版 AGPL <style>） */
+html, body { margin: 0; padding: 0; background: transparent; overflow: hidden;
+             width: 100vw; height: 100vh; user-select: none; }
+
+/* ---- 布局：角色在上、气泡在下 ---- */
+#wrap { position: absolute; left: 0; top: 0; width: 100vw; height: 100vh; }
+#stage { position: absolute; left: 0; top: 0; width: 100vw; height: var(--char-h, 160px); }
+#stage svg { position: absolute; left: 0; bottom: 0; width: 100%; height: 100%;
+             overflow: visible; }
+
+/* ---- 我自己的 keyframes（对齐原版行为：呼吸 / 眨眼 / 摆臂） ---- */
+@keyframes breathe { 0%,100% { transform: scaleY(1); } 50% { transform: scaleY(0.965); } }
+@keyframes blink   { 0%,90%,100% { transform: scaleY(1); } 93%,97% { transform: scaleY(0.08); } }
+@keyframes wobble  { 0%,100% { transform: rotate(0); } 50% { transform: rotate(-1.6deg); } }
+@keyframes nudge   { 0%,100% { transform: translateX(0); } 50% { transform: translateX(1.2px); } }
+
+/* 身体呼吸（不同帧的身体组名不同，选个覆盖最广的） */
+#body-js, .breathe-anim, .body-breathe, .body-shake, .body-squash, .body-exhausted {
+  animation: breathe 2.6s ease-in-out infinite;
+  transform-box: fill-box; transform-origin: 50% 100%; }
+/* 眼睛眨眼（由 JS 加 .blink 类瞬时触发；常驻的交给下面这条兜底） */
+#eyes-js, .eyes-blink, .eyes-rect, .eyes-focus, .eyes-code, .eyes-anim, .eyes-look, .eyes {
+  transform-box: fill-box; transform-origin: center; }
+/* 手臂 / 配件轻晃 */
+.arm-wobble, .arm-r, .arm-l, .arm-tap-fast, .arm-fan {
+  animation: wobble 3.2s ease-in-out infinite; transform-box: fill-box; transform-origin: 50% 50%; }
+
+/* 拖拽：挤眼 > < + 轻微压扁 + 提起 */
+body.dragging #stage svg { transform: translateY(3px) scaleY(0.96); }
+body.dragging .eyes-squint-line { display: block; }
+
+/* 眨眼瞬时态（JS 控制） */
+body.blinking .eye-group { transform: scaleY(0.1); }
+.eye-group { transition: transform 0.05s; }
+
+/* ---- 气泡：下方、白底、圆角、淡描边、尾巴朝上 ---- */
+#bubble { position: absolute; left: 50%; transform: translateX(-50%);
+          top: calc(var(--char-h, 160px) + 6px);
+          background: #fff; color: #1e2026;
+          border: 1px solid #d0d0d6; border-radius: 6px;
+          padding: 4px 8px; font: 12px/16px "Microsoft YaHei UI", sans-serif;
+          white-space: pre-wrap; max-width: 208px; min-width: 60px;
+          display: none; z-index: 5; }
+#bubble::before { content: ""; position: absolute; left: 50%; top: -5px;
+          margin-left: -4px; border: 4px solid transparent;
+          border-bottom-color: #fff; }  /* 小尾巴指向上方角色 */
+#bubble.show { display: block; }
+#bubble .pin { position: absolute; right: 3px; top: 50%; margin-top: -8px;
+          width: 13px; height: 16px; cursor: pointer; opacity: .55; }
+#bubble .pin.pinned { opacity: 1; color: #3fd0c9; }
+#bubble .body { padding-right: 14px; }
+#bubble.pinned { background: #fff; border-color: #3fd0c9; }
+
+/* 光标 */
+#stage { cursor: default; }
+body.grabbable #stage { cursor: pointer; }
+body.grabbing #stage { cursor: grabbing; }
+
+/* ---- 贴边 mini：裁切不缩放，角色贴屏幕边只露出一截 ---- */
+body.mini #stage { height: 100vh; }
+body.mini #stage svg { top: calc(50% - 36px); bottom: auto; left: 0; right: auto;
+                      width: 72px; height: 72px; }
+body.mini.right #stage svg { left: auto; right: 0; }
+body.mini #bubble { display: none; }

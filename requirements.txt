@@ -5,3 +5,7 @@ pystray>=0.19
 
 # 打包（可选）
 # pyinstaller>=6.0
+
+# 桌宠模块（可选，默认关闭；不启用可以不装）：pywebview + WebView2 运行时
+pywebview>=6.0
+pythonnet>=3.0

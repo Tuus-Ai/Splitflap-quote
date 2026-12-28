@@ -9,6 +9,11 @@ $env:PYTHONDONTWRITEBYTECODE = "1"
 python -m PyInstaller --onefile --windowed `
   --name "Splitflap-quoteV2.0" `
   --icon (Join-Path $root "assets\icon.ico") `
+  --add-data "$(Join-Path $root 'pet\assets');pet\assets" `
+  --add-data "$(Join-Path $root 'pet\web');pet\web" `
+  --collect-all pywebview `
+  --collect-all clr_loader `
+  --collect-all pythonnet `
   --distpath (Join-Path $root "dist") `
   --workpath (Join-Path $root "build") `
   --specpath (Join-Path $root "build") `

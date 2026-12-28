@@ -1,0 +1,86 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="-15 -25 45 45" shape-rendering="crispEdges">
+  <defs>
+    
+
+    <clipPath id="inside-torso">
+      <rect x="2" y="6" width="11" height="7"/>
+    </clipPath>
+  </defs>
+
+  <!-- Ground shadow -->
+  <rect class="shadow" x="3" y="15" width="9" height="1" fill="#000"/>
+
+  <g class="body-nod">
+    <g id="accessory-anchor" class="breathe">
+
+      <!-- 腿 + torso -->
+      <g fill="#DE886D">
+        <rect x="3" y="11" width="1" height="4"/>
+        <rect x="5" y="11" width="1" height="4"/>
+        <rect x="9" y="11" width="1" height="4"/>
+        <rect x="11" y="11" width="1" height="4"/>
+      </g>
+      <rect x="2" y="6" width="11" height="7" fill="#DE886D"/>
+
+      <!-- 手阴影 (clip 到 torso, opacity 窗口 + 跟手 transform 同步) -->
+      <g clip-path="url(#inside-torso)" fill="#A85A3A">
+        <g class="shadow-l-fade">
+          <g class="arm-l">
+            <rect x="0" y="9" width="2.4" height="2.4"/>
+          </g>
+        </g>
+        <g class="shadow-r-fade">
+          <g class="arm-r">
+            <rect x="12.6" y="9" width="2.4" height="2.4"/>
+          </g>
+        </g>
+      </g>
+
+      <!-- 眼睛 (跟 eyes-read 漂移 + blink 眨眼) -->
+      <g class="eyes-read">
+        <g class="blink" fill="#000">
+          <rect x="4" y="8" width="1" height="2"/>
+          <rect x="10" y="8" width="1" height="2"/>
+        </g>
+      </g>
+
+      <!-- 圆框眼镜 (不嵌 eyes-read/blink, 镜片固定眼球转) -->
+      <g class="glasses" shape-rendering="auto">
+        <g fill="none" stroke="#6B2522" stroke-width="0.56" stroke-linecap="round" stroke-linejoin="round">
+          <circle cx="4.415" cy="9" r="2.03"/>
+          <circle cx="10.585" cy="9" r="2.03"/>
+          <path d="M6.445 8.85 C7.036 8.35 7.964 8.35 8.555 8.85"/>
+          <path d="M2.426 8.45 C2.127 8.37 1.893 8.35 1.716 8.35"/>
+          <path d="M12.574 8.45 C12.873 8.37 13.107 8.35 13.284 8.35"/>
+        </g>
+      </g>
+
+      <!-- 书 (在脸之上, 手之下) -->
+      <g class="book">
+        <rect x="3" y="10" width="8" height="4" fill="#4A90D9"/>
+        <rect x="7" y="10" width="1" height="4" fill="#2E6AB0"/>
+        <rect x="3.9" y="9.7" width="6.5" height="0.3" fill="#FFFDE7"/>
+        <rect x="10.5" y="10.5" width="0.5" height="3" fill="#FFFDE7"/>
+        <rect x="4.5" y="10.5" width="5" height="1.5" fill="#E3F2FD" opacity="0.5"/>
+        <rect x="5" y="10.8" width="3" height="0.5" fill="#2E6AB0"/>
+        <rect x="5.5" y="11.5" width="2" height="0.3" fill="#2E6AB0" opacity="0.6"/>
+        <rect x="6" y="12.5" width="2" height="0.5" fill="#E3F2FD" opacity="0.4"/>
+      </g>
+
+      <!-- 双手 (最上层) -->
+      <g fill="#DE886D">
+        <g class="arm-l"><rect x="0" y="9" width="2" height="2"/></g>
+        <g class="arm-r"><rect x="13" y="9" width="2" height="2"/></g>
+      </g>
+
+    </g>
+  </g>
+
+  <!-- 思考方块最后绘制，浮在角色之上。主题对当前头饰启用 behindPet 时，方块也浮在头饰之上。 -->
+  <g class="reading-fx">
+    <rect class="thought-bit t1" x="2"  y="4" width="2" height="2" fill="#40C4FF"/>
+    <rect class="thought-bit t2" x="8"  y="3" width="1.5" height="1.5" fill="#B388FF"/>
+    <rect class="thought-bit t3" x="12" y="5" width="2" height="2" fill="#40C4FF"/>
+    <rect class="thought-bit t4" x="5"  y="3" width="1.5" height="1.5" fill="#69F0AE"/>
+  </g>
+</svg>
