@@ -1946,7 +1946,17 @@ class QuoteWidget:
                      activeforeground=TEXT, selectcolor=TEXT)
         pm.add_checkbutton(label="桌宠模块", variable=self._v_pet, command=self._on_pet_menu)
         pm.add_checkbutton(label="显示桌宠", variable=self._v_pet_vis, command=self._on_pet_menu)
-        m.add_cascade(label="桌宠", menu=pm)   # 桌宠被隐藏后从这里（或托盘）唤醒
+        pm.add_checkbutton(label="极简模式", variable=self._v_mini, command=self._on_pet_menu)
+        pm.add_separator()
+        bub = tk.Menu(pm, tearoff=0, bg=PANEL, fg=TEXT, activebackground=LINE,
+                      activeforeground=TEXT, selectcolor=TEXT)
+        for lab, val in (("简略", "brief"), ("详细", "detail"), ("隐藏", "off")):
+            bub.add_radiobutton(label=lab, variable=self._v_bubble, value=val,
+                                command=self._on_pet_menu)
+        pm.add_cascade(label="气泡", menu=bub)
+        pm.add_checkbutton(label="重要提醒自动弹", variable=self._v_bubble_auto,
+                           command=self._on_pet_menu)
+        m.add_cascade(label="桌宠", menu=pm)   # 桌宠功能统一在主卡片右键（pet 自己不再弹菜单）
         m.add_command(label="最小化到托盘", command=self._minimize_to_tray)
         m.add_separator()
         m.add_command(label="退出", command=self._quit)

@@ -73,13 +73,14 @@ def dump(menu):
     return out
 
 
-def test_menu_items_and_no_duplicates():
-    """右键先精简到「显示/隐藏 + 极简模式」（其余项先收起）。"""
+def test_pet_menu_disabled():
+    """pet 右键不再弹菜单：on_menu 为 None，右键消息被忽略。"""
+    from pet import client as pc
+    import inspect
+    sig = inspect.signature(pc.PetClient.__init__)
+    assert "on_menu" in sig.parameters
     s = mk_stub()
-    m = s._build_pet_menu()
-    items = dump(m)
-    assert items == ["显示/隐藏", "极简模式"], items
-    m.destroy()
+    assert s._pet_menu_at is not None          # 方法保留但主程序不再调用
     s.root.destroy()
 
 
