@@ -14,3 +14,7 @@ watchlist.json
 # 编辑器
 .vscode/
 .idea/
+
+# Electron 桌宠运行时（npm install electron 下载，~200MB 不提交）
+pet-electron/node_modules/
+pet-electron/dist/

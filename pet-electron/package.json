@@ -1,0 +1,13 @@
+{
+  "name": "pet-electron",
+  "version": "0.1.0",
+  "private": true,
+  "main": "main.js",
+  "description": "Splitflap-quote 桌宠渲染进程（Electron，等价原版 clawd-on-desk 的分层窗口）",
+  "scripts": {
+    "start": "electron ."
+  },
+  "devDependencies": {
+    "electron": "^45.8.2"
+  }
+}

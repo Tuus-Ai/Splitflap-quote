@@ -1,0 +1,15 @@
+/* 桌宠渲染样式（自己写，不抄原版 AGPL） */
+html, body { margin: 0; padding: 0; background: transparent !important; overflow: hidden;
+             width: 100vw; height: 100vh; user-select: none; }
+#stage { position: absolute; left: 0; top: 0; width: 100vw; height: 170px; }
+#stage svg { position: absolute; left: 0; bottom: 0; width: 100%; height: 100%; overflow: visible; }
+#bubble { position: absolute; left: 50%; transform: translateX(-50%);
+          top: 176px; background: #fff; color: #1e2026; border: 1px solid #d0d0d6;
+          border-radius: 6px; padding: 6px 10px; font: 12px/17px "Microsoft YaHei UI", sans-serif;
+          max-width: 320px; white-space: pre-wrap; display: none; z-index: 5; }
+#bubble.show { display: block; }
+#bubble-pin { float: right; cursor: pointer; opacity: .55; margin-left: 8px; }
+body.dragging #stage svg { transform: translateY(3px) scaleY(0.96); }
+#stage { cursor: default; }
+body.grabbable #stage { cursor: pointer; }
+body.grabbing #stage { cursor: grabbing; }
