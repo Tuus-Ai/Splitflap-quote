@@ -96,8 +96,8 @@ def _loop(win, ipc, bus, pet, parent_pid=0):
                 win.ctrl(msg.get("c"), msg.get("v"))
                 if msg.get("c") == "quit":
                     return
-        if not shown and (win._ready or time.time() >= show_deadline):
-            shown = True                             # JS 报 ready（或兜底到点）再按配置显示
+        if not shown and (win._ready and win._char_css[2] > 0 or time.time() >= show_deadline):
+            shown = True        # 几何也到了（Region 已缩到本体）再显示，别露整窗黑框；到点兜底照显
             if pet.cfg.get("visible") and not pet.cfg.get("meeting"):
                 win.show()
         for ev in bus.drain():

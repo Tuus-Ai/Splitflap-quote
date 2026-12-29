@@ -53,6 +53,24 @@ BUBBLE_H = 50                 # 气泡区高（2 行 + 内边距 + 尾巴）
 GAP = 6
 TOP_PAD = 22                  # 头顶留白：问号 / 金星往上溢时不被窗口上沿裁掉
 EYE_LERP = 0.5
+# 各状态上方外溢高度（CSS px，×scale 后为设备像素）：问号/金星/电脑在头顶，
+# 空闲态只有很小的余量 —— 否则区域里空着一块，透出窗口背景（黑/白框）
+_OVERFLOW_TOP = {
+    "clawd-dizzy.svg": 110,
+    "clawd-working-typing.svg": 90,
+    "clawd-working-building.svg": 80,
+    "clawd-headphones-groove.svg": 60,
+    "clawd-react-double.svg": 60,
+    "clawd-react-double-jump.svg": 60,
+    "clawd-react-annoyed.svg": 60,
+    "clawd-react-left.svg": 40,
+    "clawd-react-right.svg": 40,
+    "clawd-notification.svg": 40,
+    "clawd-error.svg": 40,
+    "clawd-idle-bubble.svg": 30,
+    "clawd-idle-reading.svg": 30,
+    "clawd-idle-look.svg": 20,
+}
 
 
 def dpi_scale() -> float:
@@ -130,6 +148,7 @@ class PetWindow:
         self._clicks: list[float] = []
         self._art_now = ""
         self._last_sig = None
+        self._drag_expanded = False        # 拖拽真的动了才把区域放全窗（单击不闪黑框）
         self._wndproc = None               # WM_NCHITTEST 子类化：空白区穿透
         self._old_wndproc = None
         self._api_q: queue.Queue = queue.Queue()
@@ -221,7 +240,7 @@ class PetWindow:
 
     def _interactive_at(self, x: int, y: int) -> bool:
         """鼠标在本体 / 可见气泡内才算可交互；空白/外溢/透明返回 False → 穿透。拖拽中全窗响应。"""
-        if self.pet.dragging:
+        if self._drag_expanded:
             return True
         l, t, w, h = self.hit_rect()
         if w > 0 and l <= x <= l + w and t <= y <= t + h:
@@ -331,12 +350,14 @@ class PetWindow:
         self._clicks = [t for t in self._clicks if now - t < 1.5] + [now]
         self.pet.poke()
         self.pet.dragging = True
+        self._drag_expanded = True                # 按下就放全窗：拖拽中改 Region 会断鼠标捕获
         self._apply_region()
 
     def _end_stuck_drag(self):
         """在窗外松开时页面收不到 mouseup：左键已经不在按着，就别让窗口跟一辈子。"""
         if self.pet.dragging and not (user32.GetAsyncKeyState(1) & 0x8000):
             self.pet.dragging = False
+            self._drag_expanded = False
             self._apply_region()
             self._report_geom()
 
@@ -354,6 +375,7 @@ class PetWindow:
         if not self._input_on:
             return
         self.pet.dragging = False
+        self._drag_expanded = False
         self._apply_region()
         if self.mini:
             if not moved:                          # 点 mini → 解锁极简，滑回原位
@@ -407,16 +429,16 @@ class PetWindow:
         if bw <= 0 or bh <= 0:
             return
         s = self._scale
-        top = int(110 * s)          # 上方外溢：问号/金星/电脑（working 电脑在头顶约 70px）
-        side = int(22 * s)
-        bottom = int(10 * s)
+        top = int(_OVERFLOW_TOP.get(self._art_now, 8) * s)   # 空闲只留 8px，外溢动画才加高
+        side = int(10 * s)
+        bottom = int(6 * s)
         rects = [(max(0, int(bx - l) - side), max(0, int(by - t) - top),
                   min(ww, int(bx - l + bw) + side), min(hh, int(by - t + bh) + bottom))]
         if self.pet.bubble_visible and not self.mini:
             x, y, w, h = self._dev(self._bubble_css)
             rects.append((max(0, int(x - l)), max(0, int(y - t)),
                           min(ww, int(x - l + w)), min(hh, int(y - t + h))))
-        if self.pet.dragging:                      # 拖拽时给整窗，不然鼠标一快就丢事件
+        if self._drag_expanded:                     # 拖拽真动了才放全窗
             rects.append((0, 0, ww, hh))
         key = tuple(rects)
         if key == self._region_key:                # 没变就别重设（每次重设都会把光标打回默认）

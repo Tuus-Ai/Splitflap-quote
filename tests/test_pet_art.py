@@ -119,8 +119,8 @@ def test_interactive_only_body_and_bubble():
     pet.bubble_visible = True
     win._bubble_css = [100.0, 190.0, 220.0, 40.0]     # 气泡在下方
     assert win._interactive_at(300 + 200 * 1.5, 300 + 210 * 1.5), "气泡可交互（图钉）"
-    pet.dragging = True
-    assert win._interactive_at(305, 305), "拖拽中全窗响应"
+    win._drag_expanded = True
+    assert win._interactive_at(305, 305), "拖拽真动了（区域放全窗）全窗响应"
 
 
 TESTS = [v for k, v in sorted(globals().items()) if k.startswith("test_")]
