@@ -247,9 +247,12 @@ class PetWindow:
         return self._hwnd
 
     def _apply_colorkey(self, hwnd):
-        """Form 默认灰白底（240,240,240）会透过透明 WebView2 露出来（用户截图的白矩形）。
-        用 WinForms 的 TransparencyKey + BackColor 把这层做成真透明（WinForms 自己处理
-        命中，不像裸 LWA_COLORKEY 会把输入也抠掉）。"""
+        """Form 默认灰白底（240,240,240）透过透明 WebView2 露出来（用户截图的白矩形）。
+
+        注意：不能设 TransparencyKey —— 色键会把 DirectComposition（WebView2 内容）的
+        命中一起抠掉，桌宠就完全穿透点不到（用户实测）。这里只补 WS_EX_LAYERED，
+        配合 pywebview 已设的 SupportsTransparentBackColor 让 Form 背景真透明；
+        命中照旧：本体/气泡 HTCLIENT，空白靠 WM_NCHITTEST 返回 HTTRANSPARENT。"""
         try:
             import clr
             clr.AddReference("System.Drawing")
@@ -259,12 +262,11 @@ class PetWindow:
             form = BrowserView.instances.get(self._web.uid)
             if form is None:
                 return
-            c = Color.FromArgb(240, 240, 240)
+            c = Color.FromArgb(38, 38, 38)          # 用户桌面颜色（截图采样），矩形融合不刺眼
 
             def _set():
                 form.BackColor = c
-                form.TransparencyKey = c
-                self._tlog("form TransparencyKey=240 已设")
+                self._tlog("form BackColor=38 已设（深色融合桌面）")
 
             if form.InvokeRequired:
                 form.Invoke(MethodInvoker(_set))
