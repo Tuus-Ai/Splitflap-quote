@@ -11,6 +11,7 @@ import ctypes
 import json
 import math
 import queue
+import threading
 import time
 from ctypes import wintypes
 from pathlib import Path
@@ -40,6 +41,9 @@ user32.SetWindowLongPtrW.restype = ctypes.c_void_p
 user32.SetWindowLongPtrW.argtypes = [ctypes.c_void_p, ctypes.c_int, ctypes.c_void_p]
 WS_EX_TOOLWINDOW = 0x00000080
 WS_EX_NOACTIVATE = 0x08000000
+WS_EX_LAYERED = 0x00080000
+LWA_COLORKEY = 0x00000001
+user32.SetLayeredWindowAttributes.argtypes = [ctypes.c_void_p, ctypes.c_uint, ctypes.c_byte, ctypes.c_uint]
 SWP_NOZORDER = 0x0004
 SWP_NOACTIVATE = 0x0010
 SWP_NOCOPYBITS = 0x0100
@@ -150,6 +154,7 @@ class PetWindow:
         self._last_sig = None
         self._drag_expanded = False        # 拖拽不放全窗（靠鼠标捕获），保持本体区域不露桌面
         self._wndproc = None               # WM_NCHITTEST 子类化：空白区穿透
+        self._transparency_done = False    # 色键透明只设一次
         self._old_wndproc = None
         self._api_q: queue.Queue = queue.Queue()
         self._api = _Api(self)
@@ -226,6 +231,9 @@ class PetWindow:
                 self._wndproc = WNDPROC(self._wnd_proc)
                 self._old_wndproc = user32.SetWindowLongPtrW(
                     h, GWL_WNDPROC, ctypes.cast(self._wndproc, ctypes.c_void_p))
+            if not self._transparency_done:
+                self._transparency_done = True
+                threading.Thread(target=self._apply_colorkey, args=(h,), daemon=True).start()
             try:
                 ex = user32.GetWindowLongW(h, GWL_EXSTYLE)
                 if not (ex & WS_EX_TOOLWINDOW) or not (ex & WS_EX_NOACTIVATE):
@@ -237,6 +245,33 @@ class PetWindow:
             except Exception:
                 pass
         return self._hwnd
+
+    def _apply_colorkey(self, hwnd):
+        """Form 默认灰白底（240,240,240）会透过透明 WebView2 露出来（用户截图的白矩形）。
+        用 WinForms 的 TransparencyKey + BackColor 把这层做成真透明（WinForms 自己处理
+        命中，不像裸 LWA_COLORKEY 会把输入也抠掉）。"""
+        try:
+            import clr
+            clr.AddReference("System.Drawing")
+            from System.Drawing import Color
+            from System.Windows.Forms import MethodInvoker
+            from webview.platforms.winforms import BrowserView
+            form = BrowserView.instances.get(self._web.uid)
+            if form is None:
+                return
+            c = Color.FromArgb(240, 240, 240)
+
+            def _set():
+                form.BackColor = c
+                form.TransparencyKey = c
+                self._tlog("form TransparencyKey=240 已设")
+
+            if form.InvokeRequired:
+                form.Invoke(MethodInvoker(_set))
+            else:
+                _set()
+        except Exception as e:
+            self._tlog(f"form transparency 失败: {e}")
 
     def _interactive_at(self, x: int, y: int) -> bool:
         """鼠标在本体 / 可见气泡内才算可交互；空白/外溢/透明返回 False → 穿透。拖拽中全窗响应。"""
