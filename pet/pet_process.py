@@ -116,6 +116,10 @@ def _loop(win, ipc, bus, pet, parent_pid=0):
             shown = True        # 几何也到了（Region 已缩到本体）再显示，别露整窗黑框；到点兜底照显
             if pet.cfg.get("visible") and not pet.cfg.get("meeting"):
                 win.show()
+        msg = wintypes.MSG()                             # 命中窗的消息泵（func 线程窗口）
+        while user32.PeekMessageW(ctypes.byref(msg), None, 0, 0, 1):   # PM_REMOVE
+            user32.TranslateMessage(ctypes.byref(msg))
+            user32.DispatchMessageW(ctypes.byref(msg))
         for ev in bus.drain():
             pet.feed(ev, t)
         win.drain_api()

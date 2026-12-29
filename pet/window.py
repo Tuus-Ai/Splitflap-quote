@@ -42,7 +42,28 @@ user32.SetWindowLongPtrW.argtypes = [ctypes.c_void_p, ctypes.c_int, ctypes.c_voi
 WS_EX_TOOLWINDOW = 0x00000080
 WS_EX_NOACTIVATE = 0x08000000
 WS_EX_LAYERED = 0x00080000
+WS_EX_TRANSPARENT = 0x00000020
 LWA_COLORKEY = 0x00000001
+LWA_ALPHA = 0x00000002
+WS_POPUP = 0x80000000
+WM_LBUTTONDOWN = 0x0201
+WM_LBUTTONUP = 0x0202
+WM_LBUTTONDBLCLK = 0x0203
+WM_RBUTTONDOWN = 0x0204
+WM_MOUSEMOVE = 0x0200
+WM_SETCURSOR = 0x0020
+IDC_HAND = 32649
+IDC_ARROW = 32512
+user32.SetCapture.argtypes = [ctypes.c_void_p]
+user32.ReleaseCapture.restype = ctypes.c_bool
+user32.CreateWindowExW.restype = ctypes.c_void_p
+user32.CreateWindowExW.argtypes = [ctypes.c_uint, ctypes.c_wchar_p, ctypes.c_wchar_p,
+                                   ctypes.c_uint] + [ctypes.c_int] * 4 + [ctypes.c_void_p] * 3 + [ctypes.c_void_p]
+user32.ShowWindow.argtypes = [ctypes.c_void_p, ctypes.c_int]
+user32.MoveWindow.argtypes = [ctypes.c_void_p] + [ctypes.c_int] * 4 + [ctypes.c_bool]
+user32.LoadCursorW.restype = ctypes.c_void_p
+user32.LoadCursorW.argtypes = [ctypes.c_void_p, ctypes.c_void_p]
+user32.SetCursor.argtypes = [ctypes.c_void_p]
 user32.SetLayeredWindowAttributes.argtypes = [ctypes.c_void_p, ctypes.c_uint, ctypes.c_byte, ctypes.c_uint]
 SWP_NOZORDER = 0x0004
 SWP_NOACTIVATE = 0x0010
@@ -153,8 +174,13 @@ class PetWindow:
         self._art_now = ""
         self._last_sig = None
         self._drag_expanded = False        # 拖拽不放全窗（靠鼠标捕获），保持本体区域不露桌面
-        self._wndproc = None               # WM_NCHITTEST 子类化：空白区穿透
-        self._transparency_done = False    # 色键透明只设一次
+        self._wndproc = None               # WM_NCHITTEST 子类化：空白区穿透（命中窗方案下显示窗全透，这个只兜底）
+        self._transparency_done = False    # 透明只设一次
+        self._hit_hwnd = None              # 独立命中窗：不可见、只覆盖本体+气泡、接收鼠标
+        self._hit_wndproc = None
+        self._old_hit_wndproc = None
+        self._press_sx = 0
+        self._press_sy = 0
         self._old_wndproc = None
         self._api_q: queue.Queue = queue.Queue()
         self._api = _Api(self)
@@ -211,7 +237,7 @@ class PetWindow:
 <script>{js}</script></body></html>"""
 
     def create(self) -> None:
-        """在主线程调用：创建 webview 窗口。"""
+        """在主线程调用：创建 webview 窗口 + 独立命中窗。"""
         import webview
         self._web = webview.create_window(
             self._web_title, html=self._build_html(),
@@ -247,12 +273,12 @@ class PetWindow:
         return self._hwnd
 
     def _apply_colorkey(self, hwnd):
-        """Form 默认灰白底（240,240,240）透过透明 WebView2 露出来（用户截图的白矩形）。
-
-        注意：不能设 TransparencyKey —— 色键会把 DirectComposition（WebView2 内容）的
-        命中一起抠掉，桌宠就完全穿透点不到（用户实测）。这里只补 WS_EX_LAYERED，
-        配合 pywebview 已设的 SupportsTransparentBackColor 让 Form 背景真透明；
-        命中照旧：本体/气泡 HTCLIENT，空白靠 WM_NCHITTEST 返回 HTTRANSPARENT。"""
+        """显示/命中分离（等价原版 Electron 的分层窗口）：
+        显示窗 = pywebview 窗口：TransparencyKey 把 Form 底（240）真透明（换壁纸也不露矩形），
+                  加 WS_EX_TRANSPARENT 全穿透（不接鼠标）。
+        命中窗 = 独立 Win32 窗：LWA_ALPHA(1) 几乎不可见，只覆盖本体+气泡，接收鼠标，
+                  事件直接喂给 _on_press/_on_drag/_on_release。
+        这样色键只影响显示（本来就不接鼠标），命中完全由命中窗管，互不干扰。"""
         try:
             import clr
             clr.AddReference("System.Drawing")
@@ -262,18 +288,100 @@ class PetWindow:
             form = BrowserView.instances.get(self._web.uid)
             if form is None:
                 return
-            c = Color.FromArgb(38, 38, 38)          # 用户桌面颜色（截图采样），矩形融合不刺眼
+            c = Color.FromArgb(38, 38, 38)
 
             def _set():
                 form.BackColor = c
-                self._tlog("form BackColor=38 已设（深色融合桌面）")
+                self._tlog("form BackColor=38 已设")
 
             if form.InvokeRequired:
                 form.Invoke(MethodInvoker(_set))
             else:
                 _set()
+            # 分层 + alpha 255：让 SupportsTransparentBackColor 的逐像素透明生效（不抠命中）
+            ex = user32.GetWindowLongW(hwnd, GWL_EXSTYLE)
+            user32.SetWindowLongW(hwnd, GWL_EXSTYLE, ex | WS_EX_LAYERED)
+            user32.SetLayeredWindowAttributes(hwnd, 0, 255, LWA_ALPHA)
+            self._tlog("display LAYERED+alpha255 已设")
         except Exception as e:
             self._tlog(f"form transparency 失败: {e}")
+
+    def _create_hit_window(self):
+        """独立命中窗：不可见，只覆盖本体+气泡，鼠标事件直接喂给交互处理器。
+        func 线程懒创建（主线程创建的窗口，跨线程 MoveWindow 会挂；func 线程常驻不销毁）。"""
+        if self._hit_hwnd is not None:
+            return
+        try:
+            self._hit_hwnd = user32.CreateWindowExW(
+                WS_EX_LAYERED | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE,
+                "STATIC", "", WS_POPUP, 0, 0, 10, 10, None, None, None, None)
+            user32.SetLayeredWindowAttributes(self._hit_hwnd, 0, 1, LWA_ALPHA)   # alpha 1：看不见但能收鼠标
+            user32.ShowWindow(self._hit_hwnd, 5)                                 # SW_SHOW：不显示就不收鼠标
+            self._hit_wndproc = WNDPROC(self._hit_proc)
+            self._old_hit_wndproc = user32.SetWindowLongPtrW(
+                self._hit_hwnd, GWL_WNDPROC, ctypes.cast(self._hit_wndproc, ctypes.c_void_p))
+            self._tlog(f"命中窗已创建 hwnd={hex(self._hit_hwnd or 0)} 老proc={hex(self._old_hit_wndproc or 0)}")
+        except Exception as e:
+            self._tlog(f"命中窗创建失败: {e}")
+
+    def _hit_proc(self, hwnd, msg, wparam, lparam):
+        pt = wintypes.POINT()
+        user32.GetCursorPos(ctypes.byref(pt))
+        import os as _os
+        if _os.environ.get("PET_TRACE"):
+            try:
+                with open(_os.path.join(_os.environ.get("TEMP", "."), "pet_trace.log"), "a", encoding="utf-8") as f:
+                    f.write(f"{time.time():.3f} hit_proc msg=0x{msg:x} at {pt.x},{pt.y}\n")
+            except Exception:
+                pass
+        try:
+            if msg == WM_LBUTTONDOWN:
+                self._press_sx, self._press_sy = pt.x, pt.y
+                self._on_press(pt.x, pt.y)
+                user32.SetCapture(hwnd)
+                return 0
+            if msg == WM_MOUSEMOVE:
+                if self.pet.dragging:
+                    self._on_drag(pt.x, pt.y, self._press_sx, self._press_sy)
+                return 0
+            if msg == WM_LBUTTONUP:
+                moved = abs(pt.x - self._press_sx) + abs(pt.y - self._press_sy) > 3
+                self._on_release(pt.x, pt.y, moved)
+                user32.ReleaseCapture()
+                return 0
+            if msg == WM_RBUTTONDOWN:
+                return 0                                  # pet 右键不弹菜单
+            if msg == WM_SETCURSOR:
+                user32.SetCursor(user32.LoadCursorW(None, IDC_HAND))
+                return 1
+        except Exception:
+            pass
+        if self._old_hit_wndproc is not None:
+            return user32.CallWindowProcW(self._old_hit_wndproc, hwnd, msg, wparam, lparam)
+        return 0
+
+    def _sync_hit_window(self):
+        """命中窗跟着本体+气泡走（拖拽/平移/mini 后都在 loop 里刷）。"""
+        if self._hit_hwnd is None:
+            self._create_hit_window()             # func 线程懒创建
+            if self._hit_hwnd is None:
+                return
+        bx, by, bw, bh = self.hit_rect()
+        if bw <= 0 or bh <= 0:
+            return
+        x0, y0 = int(bx) - 6, int(by) - 6
+        x1, y1 = int(bx + bw) + 6, int(by + bh) + 6
+        if self.pet.bubble_visible and not self.mini:
+            l, t, w, h = self._dev(self._bubble_css)
+            x0, y0 = min(x0, int(l)), min(y0, int(t))
+            x1, y1 = max(x1, int(l + w)), max(y1, int(t + h))
+        import os as _os
+        if _os.environ.get("PET_TRACE"):
+            with open(_os.path.join(_os.environ.get("TEMP", "."), "pet_trace.log"), "a", encoding="utf-8") as f:
+                f.write(f"{time.time():.3f} sync_hit ({x0},{y0}) {x1-x0}x{y1-y0}\n")
+        user32.MoveWindow(self._hit_hwnd, x0, y0, max(4, x1 - x0), max(4, y1 - y0), True)
+        user32.SetWindowPos(self._hit_hwnd, -1, 0, 0, 0, 0,
+                            SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE)   # 保持在最顶，盖在显示窗上
 
     def _interactive_at(self, x: int, y: int) -> bool:
         """鼠标在本体 / 可见气泡内才算可交互；空白/外溢/透明返回 False → 穿透。拖拽中全窗响应。"""
