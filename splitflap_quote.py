@@ -2532,7 +2532,8 @@ class QuoteWidget:
             fired = pressed_since or edge
 
             if fired and self._pet_menu is not None:
-                self._prev_lbutton = False                # 菜单开着时点桌面：交给 tk_popup 关，不缩卡片
+                self._close_pet_menu()                    # 点菜单外：直接关菜单（grab 不会自动收），不缩卡片
+                self._prev_lbutton = False
                 self.root.after(60, self._poll_outside_click)
                 return
             was_viewable = self._was_viewable

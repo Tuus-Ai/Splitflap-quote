@@ -340,7 +340,8 @@ python tools/make_readme_assets.py
 **架构（独立进程）**：桌宠是**独立进程** —— 主程序用 `--pet-worker --pet-port N --pet-parent-pid N` 把它拉起来，它自己跑
 pywebview + WebView2 渲染 SVG/CSS 动画和状态机；主程序**不 import pywebview**，只通过本地 IPC
 （`127.0.0.1`，按行分隔的 JSON）发事件、收几何和右键菜单请求。依赖 `pywebview` + `pythonnet`（都在 `requirements.txt` 里，只有启用桌宠时才用到）。
-命中 / 光标 / 拖拽都只用原版 `hitBoxes` 映射的**角色本体包围盒**（身体/手脚/眼睛）：working 的电脑/代码窗、问号、金星、眩晕星、mini 探头外溢、气泡都**点不到、不变手型、不开始拖拽**；只有 wideHitboxFiles（error / notification）才放宽。窗口 Region 缩到**本体 + 上方外溢余量 + 气泡**（不再覆盖整个 SVG 元素框），红框空白角**不属窗口、点击真正穿透到后方**（桌面图标可点）；再加 `WM_NCHITTEST` 对本体/气泡外的溢出区返回 `HTTRANSPARENT`。悬停光标空白区箭头、本体才手型，拖拽中全窗响应、松手恢复本体。桌宠窗口带 `WS_EX_TOOLWINDOW + WS_EX_NOACTIVATE`，**不出现在任务栏 / ALT-TAB**，只留主窗口项。启动 worker 用 `CREATE_NO_WINDOW`，不闪控制台黑框。
+命中 / 光标 / 拖拽都只用原版 `hitBoxes` 映射的**角色本体包围盒**（身体/手脚/眼睛）：working 的电脑/代码窗、问号、金星、眩晕星、mini 探头外溢、气泡都**点不到、不变手型、不开始拖拽**；只有 wideHitboxFiles（error / notification）才放宽。窗口 Region 缩到**本体 + 上方外溢余量 + 气泡**（不再覆盖整个 SVG 元素框），红框空白角**不属窗口、点击真正穿透到后方**（桌面图标可点）；再加 `WM_NCHITTEST` 对本体/气泡外的溢出区返回 `HTTRANSPARENT`。悬停光标空白区箭头、本体才手型，拖拽中全窗响应、松手恢复本体。桌宠窗口带 `WS_EX_TOOLWINDOW + WS_EX_NOACTIVATE`，**不出现在任务栏 / ALT-TAB**，只留主窗口项。启动 worker 用 `CREATE_NO_WINDOW`，不闪控制台黑框；窗口创建即隐藏、页面 ready 且 Region 缩好后
+才显示，冷启动不闪白框。
 
 **进程生命周期**（单实例只针对主程序，worker 不算实例）：任务管理器里正常是 **1 个主程序（onefile 打包后是 bootstrap + 主两个同名进程）+ 1 个 worker（命令行带 `--pet-worker`）**。桌宠进程崩了 → 主程序自动重启它（连续崩 3 次就放弃，桌宠没了主程序照跑）；主程序退出/崩溃 → worker 靠连接 EOF + 父进程 PID 轮询跟着退出，不留孤儿；主程序启动时清理同 exe 的旧 worker（只清 `--pet-worker` 且父进程不是自己的，不误杀别的程序）；退出时等 worker 自己退（2 秒超时后强杀）。
 

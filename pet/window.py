@@ -212,7 +212,7 @@ class PetWindow:
             self._web_title, html=self._build_html(),
             width=CW + self._nc[0], height=TOP_PAD + CHAR_H + GAP + BUBBLE_H + self._nc[1],
             x=200, y=200,
-            frameless=True, transparent=True, on_top=True, js_api=self._api)
+            frameless=True, transparent=True, on_top=True, hidden=True, js_api=self._api)
 
     # ------------------------------------------------ 位置
     def _sync_hwnd(self):
@@ -308,6 +308,10 @@ class PetWindow:
             l, t, ww, hh = self._rect()
             self._scale = ww / self._inner[0]                # 实测 CSS→设备比例（= dpr）
             self._pos = [l, t]
+            if not getattr(self, "_scale_logged", False):
+                self._scale_logged = True
+                self._tlog(f"geometry: inner={self._inner} scale={self._scale:.3f} win={ww}x{hh} "
+                           f"hit_css={[round(v,1) for v in self._hit_css]} pos={self._pos}")
         if self._mini_pending and self._hit_css[2] > 0:      # 新帧量到了，开始平移贴边
             side, self._mini_pending = self._mini_pending, None
             tgt = self._mini_target(side)
