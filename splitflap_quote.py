@@ -1785,7 +1785,7 @@ class QuoteWidget:
             return
         m = self._build_pet_menu()
         self._pet_menu = m
-        self._menu_guard_until = time.time() + 120.0  # 菜单开着时点桌面不算「点窗口外」
+        self._menu_guard_until = time.time() + 15.0   # 菜单开着时点桌面不算「点窗口外」；15s 兜底强制收
         self._pet_input(False)                        # 菜单开着时桌宠不响应点击
         m.post(int(x), int(y))
         self._pet_menu_topmost()                      # 把菜单窗口提为 topmost（桌宠是 topmost）
@@ -1817,13 +1817,22 @@ class QuoteWidget:
             pass
 
     def _pet_cmd(self, fn):
-        """菜单项命令：直接执行；tk_popup 会在命令返回后自己收起菜单。
-        别在命令里先 destroy 菜单 —— 菜单正在处理这次点击，destroy 会打断命令。"""
-        return fn
+        """菜单项命令：执行后关菜单。菜单用 grab_set_global 抓全局输入，命令跑完必须释放，
+        否则抓取挂在已收起的菜单上，所有鼠标/键盘都进死菜单 → 整体卡死。"""
+        def run():
+            try:
+                fn()
+            finally:
+                self._close_pet_menu()
+        return run
 
     def _close_pet_menu(self):
         m, self._pet_menu = self._pet_menu, None
         if m is not None:
+            try:
+                m.grab_release()                       # 先放全局抓取，别让输入进死菜单
+            except Exception:
+                pass
             try:
                 m.unpost()
             except Exception:
@@ -1845,7 +1854,7 @@ class QuoteWidget:
         if self.root.grab_current() is None:          # 菜单被关（任何方式）grab 就释放
             self._close_pet_menu()
             return
-        if time.time() > self._menu_guard_until:      # 兜底：开太久强制收
+        if time.time() > self._menu_guard_until:      # 兜底：开太久强制收（别让抓取挂着卡死）
             self._close_pet_menu()
             return
         self.root.after(50, self._poll_pet_menu)

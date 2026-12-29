@@ -610,6 +610,15 @@ class PetWindow:
         """极简只由菜单开关控制：滑到离当前位置更近的那一边。"""
         self._enter_mini()
 
+    def _tlog(self, msg):
+        import os as _os
+        if _os.environ.get("PET_TRACE"):
+            try:
+                with open(_os.path.join(_os.environ.get("TEMP", "."), "pet_trace.log"), "a", encoding="utf-8") as f:
+                    f.write(f"{time.time():.3f} [win] {msg}\n")
+            except Exception:
+                pass
+
     def _enter_mini(self, side=None):
         """极简：从当前位置平滑滑到更近的一边（不缩放），贴边后换成 mini 造型。"""
         if self.mini:
@@ -622,6 +631,7 @@ class PetWindow:
         self._peek = self._peek_block = False
         self._mini_pending = side                      # 等 mini 帧的命中矩形回来再算落点
         self._last_sig = None
+        self._tlog(f"enter_mini side={side} pending")
         self._report_geom()
 
     def _mini_target(self, side: int, reveal: float | None = None):
@@ -639,6 +649,7 @@ class PetWindow:
     def _slide_to(self, x: int, y: int, sec: float) -> None:
         self._mini_anim = {"x0": self._pos[0], "y0": self._pos[1], "x1": int(x), "y1": int(y),
                            "t0": time.time(), "dur": max(0.05, float(sec))}
+        self._tlog(f"slide_to {x},{y}")
 
     def _tick_mini(self, t: float) -> None:
         a = self._mini_anim
@@ -784,11 +795,13 @@ class PetWindow:
             pass
 
     def show(self):
+        self._tlog("win.show() enter")
         try:
             if self._web is not None:
                 self._web.show()
         except Exception:
             pass
+        self._tlog("win.show() done")
 
     def hide(self):
         try:

@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import ctypes
 import os
+import os
 import time
 from ctypes import wintypes
 
@@ -55,19 +56,34 @@ def _read_settings() -> dict:
         return {}
 
 
+def _tlog(msg):
+    if os.environ.get("PET_TRACE"):
+        try:
+            with open(os.path.join(os.environ.get("TEMP", "."), "pet_trace.log"), "a", encoding="utf-8") as f:
+                f.write(f"{time.time():.3f} {msg}\n")
+        except Exception:
+            pass
+
+
 def _apply_cfg(pet, win, cfg: dict) -> None:
+    _tlog(f"apply_cfg enter mini_mode={cfg.get('mini_mode')} visible={cfg.get('visible')}")
     pet.cfg.update(cfg)
     win.cfg = pet.cfg
     if cfg.get("meeting"):
         win.hide()
     elif cfg.get("visible"):
+        _tlog("apply_cfg -> win.show()")
         win.show()
+        _tlog("apply_cfg <- win.show() 返回")
     else:
         win.hide()
     if cfg.get("mini_mode") and not win.mini:
+        _tlog("apply_cfg -> snap_to_nearest_edge()")
         win.snap_to_nearest_edge()
+        _tlog("apply_cfg <- snap 返回")
     elif not cfg.get("mini_mode") and win.mini:
         win._exit_mini()
+    _tlog("apply_cfg done")
 
 
 def _loop(win, ipc, bus, pet, parent_pid=0):
@@ -166,7 +182,9 @@ def run_worker(port: int, parent_pid: int = 0) -> int:
             sink = sink_start(bus, cfg["sink_port"])
         except Exception:
             sink = None
+    _tlog("run_worker -> webview.start")
     webview.start(_loop_safe, (win, ipc, bus, pet, parent_pid))
+    _tlog("run_worker <- webview.start 返回")
     if sink is not None:
         sink.shutdown()
     ipc.close()
