@@ -27,6 +27,17 @@ user32.SetWindowRgn.argtypes = [ctypes.c_void_p, ctypes.c_void_p, ctypes.c_bool]
 user32.SetWindowPos.argtypes = [ctypes.c_void_p, ctypes.c_void_p] + [ctypes.c_int] * 4 + [ctypes.c_uint]
 
 GWL_EXSTYLE = -20
+GWL_WNDPROC = -4
+WM_NCHITTEST = 0x0084
+HTTRANSPARENT = -1
+HTCLIENT = 1
+WNDPROC = ctypes.WINFUNCTYPE(ctypes.c_ssize_t, ctypes.c_void_p, ctypes.c_uint,
+                             ctypes.c_ssize_t, ctypes.c_ssize_t)
+user32.CallWindowProcW.restype = ctypes.c_ssize_t
+user32.CallWindowProcW.argtypes = [ctypes.c_void_p, ctypes.c_void_p, ctypes.c_uint,
+                                   ctypes.c_ssize_t, ctypes.c_ssize_t]
+user32.SetWindowLongPtrW.restype = ctypes.c_void_p
+user32.SetWindowLongPtrW.argtypes = [ctypes.c_void_p, ctypes.c_int, ctypes.c_void_p]
 WS_EX_TOOLWINDOW = 0x00000080
 WS_EX_NOACTIVATE = 0x08000000
 SWP_NOZORDER = 0x0004
@@ -119,6 +130,8 @@ class PetWindow:
         self._clicks: list[float] = []
         self._art_now = ""
         self._last_sig = None
+        self._wndproc = None               # WM_NCHITTEST 子类化：空白区穿透
+        self._old_wndproc = None
         self._api_q: queue.Queue = queue.Queue()
         self._api = _Api(self)
         self._web_title = f"splitflap-pet-{id(self):x}"
@@ -190,6 +203,10 @@ class PetWindow:
         h = user32.FindWindowW(None, self._web_title)
         if h:
             self._hwnd = h
+            if self._wndproc is None:
+                self._wndproc = WNDPROC(self._wnd_proc)
+                self._old_wndproc = user32.SetWindowLongPtrW(
+                    h, GWL_WNDPROC, ctypes.cast(self._wndproc, ctypes.c_void_p))
             try:
                 ex = user32.GetWindowLongW(h, GWL_EXSTYLE)
                 if not (ex & WS_EX_TOOLWINDOW) or not (ex & WS_EX_NOACTIVATE):
@@ -201,6 +218,29 @@ class PetWindow:
             except Exception:
                 pass
         return self._hwnd
+
+    def _interactive_at(self, x: int, y: int) -> bool:
+        """鼠标在本体 / 可见气泡内才算可交互；空白/外溢/透明返回 False → 穿透。拖拽中全窗响应。"""
+        if self.pet.dragging:
+            return True
+        l, t, w, h = self.hit_rect()
+        if w > 0 and l <= x <= l + w and t <= y <= t + h:
+            return True
+        if self.pet.bubble_visible and not self.mini:
+            l, t, w, h = self._dev(self._bubble_css)
+            if w > 0 and l <= x <= l + w and t <= y <= t + h:
+                return True
+        return False
+
+    def _wnd_proc(self, hwnd, msg, wparam, lparam):
+        if msg == WM_NCHITTEST:
+            x = lparam & 0xFFFF
+            y = (lparam >> 16) & 0xFFFF
+            if not self._interactive_at(x, y):
+                return HTTRANSPARENT            # 穿透到后方窗口
+        if self._old_wndproc is not None:
+            return user32.CallWindowProcW(self._old_wndproc, hwnd, msg, wparam, lparam)
+        return 0
 
     def _sync_pos(self):
         l, t, _w, _h = self._rect()

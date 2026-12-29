@@ -108,6 +108,21 @@ def test_hit_boxes_body_only():
     assert th["sleeping_hitbox_files"] == ["clawd-sleeping.svg", "clawd-collapse-sleep.svg"]
 
 
+def test_interactive_only_body_and_bubble():
+    """WM_NCHITTEST：只有本体 / 可见气泡可交互，空白/外溢穿透；拖拽中全窗响应。"""
+    _, pet, win = mk()
+    # hit_rect = _dev(_hit_css) = 300 + 100*1.5, 300 + 100*1.5 = (450, 450, 144, 102)
+    bx, by = 450 + 72, 450 + 51                       # 本体中心
+    assert win._interactive_at(bx, by), "本体可交互"
+    assert not win._interactive_at(305, 305), "空白角穿透"
+    assert not win._interactive_at(522, 300 + 30), "头顶外溢穿透"
+    pet.bubble_visible = True
+    win._bubble_css = [100.0, 190.0, 220.0, 40.0]     # 气泡在下方
+    assert win._interactive_at(300 + 200 * 1.5, 300 + 210 * 1.5), "气泡可交互（图钉）"
+    pet.dragging = True
+    assert win._interactive_at(305, 305), "拖拽中全窗响应"
+
+
 TESTS = [v for k, v in sorted(globals().items()) if k.startswith("test_")]
 
 

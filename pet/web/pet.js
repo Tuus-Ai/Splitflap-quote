@@ -109,8 +109,7 @@ function waitBridge() {
 waitBridge();
 
 // ---- 鼠标交互 ----
-els.stage.addEventListener('mouseenter', function () { document.body.classList.add('grabbable'); });
-els.stage.addEventListener('mouseleave', function () { document.body.classList.remove('grabbable'); });
+// 悬停手型改在 mousemove 里按本体框判断（#stage 是整窗，别用 mouseenter/mouseleave）
 
 // 双击自己判（WebView2 里 preventDefault 后的 dblclick 不可靠）：400ms 内两次按下且几乎没挪动
 var lastDown = 0, lastX = 0, lastY = 0;
@@ -136,6 +135,8 @@ els.stage.addEventListener('mousedown', function (e) {
 });
 
 window.addEventListener('mousemove', function (e) {
+  // 悬停阶段：只有在本体框内才是手型，空白/外溢保持箭头
+  document.body.classList.toggle('grabbable', !mouse.down && inBody(e.clientX, e.clientY));
   if (!mouse.down) return;
   if (Math.abs(e.screenX - mouse.sx) + Math.abs(e.screenY - mouse.sy) > 3) mouse.moved = true;
   if (getApi()) getApi().on_drag(e.screenX, e.screenY, mouse.sx, mouse.sy);
@@ -145,6 +146,7 @@ window.addEventListener('mouseup', function (e) {
   if (!mouse.down) return;
   mouse.down = false;
   document.body.classList.remove('grabbing');
+  document.body.classList.toggle('grabbable', inBody(e.clientX, e.clientY));
   if (getApi()) getApi().on_release(e.screenX, e.screenY, mouse.moved);
 });
 
