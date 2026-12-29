@@ -397,25 +397,27 @@ class PetWindow:
             getattr(self, name)(*args)
 
     def _apply_region(self):
-        """渲染区域 = SVG 元素框 + 余量（问号 / 金星 / 配件 / 招手这些外溢动画不能被裁），
-        气泡可见时再加上气泡。命中矩形仍然是实际内容包围盒（hit_rect），两者分开。"""
+        """窗口区域 = 角色本体 + 上方外溢余量（问号/金星/电脑）+ 气泡。
+        不再用整个 SVG 元素框：红框空白角不属窗口，点击真正穿透到后方。
+        外溢动画在余量内照常渲染；命中/光标仍只看本体（hit_rect）。"""
         if self._hwnd is None or not self._ready:
             return
         l, t, ww, hh = self._rect()
-        pad = int(18 * self._scale)
-        boxes = [self.geom_win()]                   # SVG 元素框（含 viewBox 里的动画外溢）
-        if self.pet.bubble_visible and not self.mini:
-            boxes.append(self._dev(self._bubble_css))
-        if self.pet.dragging:                      # 拖拽时给整窗，不然鼠标一快就丢事件
-            boxes.append([l, t, ww, hh])
-        rects = []
-        for x, y, w, h in boxes:
-            if w <= 0 or h <= 0:
-                continue
-            rects.append((max(0, int(x - l) - pad), max(0, int(y - t) - pad),
-                          min(ww, int(x - l + w) + pad), min(hh, int(y - t + h) + pad)))
-        if not rects:
+        bx, by, bw, bh = self.hit_rect()
+        if bw <= 0 or bh <= 0:
             return
+        s = self._scale
+        top = int(110 * s)          # 上方外溢：问号/金星/电脑（working 电脑在头顶约 70px）
+        side = int(22 * s)
+        bottom = int(10 * s)
+        rects = [(max(0, int(bx - l) - side), max(0, int(by - t) - top),
+                  min(ww, int(bx - l + bw) + side), min(hh, int(by - t + bh) + bottom))]
+        if self.pet.bubble_visible and not self.mini:
+            x, y, w, h = self._dev(self._bubble_css)
+            rects.append((max(0, int(x - l)), max(0, int(y - t)),
+                          min(ww, int(x - l + w)), min(hh, int(y - t + h))))
+        if self.pet.dragging:                      # 拖拽时给整窗，不然鼠标一快就丢事件
+            rects.append((0, 0, ww, hh))
         key = tuple(rects)
         if key == self._region_key:                # 没变就别重设（每次重设都会把光标打回默认）
             return
