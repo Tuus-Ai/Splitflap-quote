@@ -148,7 +148,7 @@ class PetWindow:
         self._clicks: list[float] = []
         self._art_now = ""
         self._last_sig = None
-        self._drag_expanded = False        # 拖拽真的动了才把区域放全窗（单击不闪黑框）
+        self._drag_expanded = False        # 拖拽不放全窗（靠鼠标捕获），保持本体区域不露桌面
         self._wndproc = None               # WM_NCHITTEST 子类化：空白区穿透
         self._old_wndproc = None
         self._api_q: queue.Queue = queue.Queue()
@@ -350,8 +350,7 @@ class PetWindow:
         self._clicks = [t for t in self._clicks if now - t < 1.5] + [now]
         self.pet.poke()
         self.pet.dragging = True
-        self._drag_expanded = True                # 按下就放全窗：拖拽中改 Region 会断鼠标捕获
-        self._apply_region()
+        # 不放全窗：按下时 WebView2 已 SetCapture，拖拽事件靠捕获送达；放全窗会透出整窗桌面（白块）
 
     def _end_stuck_drag(self):
         """在窗外松开时页面收不到 mouseup：左键已经不在按着，就别让窗口跟一辈子。"""
@@ -440,7 +439,7 @@ class PetWindow:
                           min(ww, int(x - l + w)), min(hh, int(y - t + h))))
         if self._drag_expanded:                     # 拖拽真动了才放全窗
             rects.append((0, 0, ww, hh))
-        key = tuple(rects)
+        key = tuple(tuple(v // 4 for v in r) for r in rects)   # 4px 量化：浮点漂移别频繁重设区域
         if key == self._region_key:                # 没变就别重设（每次重设都会把光标打回默认）
             return
         self._region_key = key

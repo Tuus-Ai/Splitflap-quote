@@ -109,7 +109,7 @@ def _loop(win, ipc, bus, pet, parent_pid=0):
             pet.spin()
         pet.tick(t)
         win.loop_tick(t)
-        if int(t * 2) != int((t - 0.03) * 2):        # 每 0.5s 重报一次几何（窗口可能被系统挪动）
+        if int(t * 0.5) != int((t - 0.03) * 0.5):     # 每 2s 量一次几何（窗口可能被系统挪动；evaluate_js 别太频繁）
             win._sync_pos()
             win.ask_geom()
             win._report_geom()
