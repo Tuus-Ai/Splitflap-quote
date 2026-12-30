@@ -6,6 +6,5 @@ pystray>=0.19
 # 打包（可选）
 # pyinstaller>=6.0
 
-# 桌宠模块（可选，默认关闭；不启用可以不装）：pywebview + WebView2 运行时
-pywebview>=6.0
-pythonnet>=3.0
+# 桌宠模块（可选，默认关闭）：渲染走独立 Electron 子应用（pet-electron/，
+# 开发需 npm install 后 node_modules 里的 electron；打包见 pet-electron/README 或 build.ps1）

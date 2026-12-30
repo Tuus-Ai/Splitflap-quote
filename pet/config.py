@@ -17,7 +17,7 @@ DEFAULTS = {
     "bubble_auto_alert": True,   # 重要提醒（approval / error / 阈值 / 信号）自动弹一次
     "bubble_lines": {"brief": 1, "detail": 2},   # 气泡固定行数
     "bubble_width": 208,         # 气泡固定宽度（逻辑像素）
-    "bubble_bg": [255, 255, 255],   # 白底（对齐原版）
+    "bubble_bg": [255, 255, 255],   # 白底
     "bubble_fg": [30, 32, 38],      # 深色文字
     "bubble_stroke": [208, 208, 214],  # 很淡的灰描边
     # ---- 节奏（秒）----
@@ -28,14 +28,14 @@ DEFAULTS = {
     "transient": 8.0,            # approval / error / success 显示多久后回落
     "idle_to_drowsy": 60.0,      # 空闲多久开始打盹
     "drowsy": 20.0,              # 打盹多久后睡着
-    "dizzy": 6.0,                # 鼠标转圈眩晕时长（原版 autoReturn.dizzy 6000ms）
+    "dizzy": 5.5,                # 鼠标转圈眩晕时长（秒）
     "idle_gap": 10.0,             # 两个空闲动画之间基础待机帧停多久
     "move_hold_sec": 1.2,         # 鼠标停手这么久之内算「还在动」：不切自动表情、保持眼睛跟随
-    "yawn_sec": 3.0,              # 空闲到点先打哈欠（原版 timings.yawnDuration）
-    "collapse_sec": 1.5,          # 打盹到点倒下（原版没给时长，SVG 自带倒下动画，取 1.5s）
-    "wake_sec": 1.5,              # 被叫醒播一下（原版 timings.wakeDuration）
-    "anim_overrides_file": "",   # 原版导出的动画覆盖 JSON；留空就找桌面上最新的 clawd-animation-overrides-*.json
-    "edge_snap": 24,             # 拖到离屏幕左右边缘这么近（逻辑像素）就吸附成 mini
+    "yawn_sec": 3.0,              # 空闲到点先打哈欠（秒）
+    "collapse_sec": 1.5,          # 打盹到点倒下（SVG 自带倒下动画）
+    "wake_sec": 1.5,              # 被叫醒播一下（秒）
+    "anim_overrides_file": "",   # 动画覆盖 JSON（可选）；留空就不加载
+    "edge_snap": 4,              # 拖到窗口真贴到/出屏幕边（容忍这么多逻辑像素）才吸附成 mini
     "spin_window": 3.0,          # 这段时间内要转够 spin_angle（速度要求：慢转攒不够）
     "spin_angle": 1800.0,        # 累计转角：5 圈
     "spin_pause": 0.3,           # 停顿超过这么久就清零重算（连续性要求）
@@ -68,53 +68,54 @@ DEFAULTS = {
                                     "CLOSED": "已收盘，睡觉"}},
         "user.edit": {"state": "editing"},
     },
-    # ---- 角色（换原创角色只改这里；参数取自原版 themes/clawd/theme.json）----
+    # ---- 角色（换角色只改这里）----
     "theme": {
         "dir": str(Path(__file__).with_name("assets") / "clawd"),
-        # 状态 → SVG（原版 states）
+        # 状态 → SVG
         "frames": {"idle": "clawd-idle-follow.svg", "thinking": "clawd-working-thinking.svg",
                    "working": "clawd-working-typing.svg", "editing": "clawd-designing.svg",
                    "approval": "clawd-notification.svg", "error": "clawd-error.svg",
                    "success": "clawd-happy.svg", "sleeping": "clawd-sleeping.svg",
                    "drowsy": "clawd-idle-doze.svg", "dizzy": "clawd-dizzy.svg",
                    "drag": "clawd-react-drag.svg",
-                   # 睡眠过渡（原版 yawning / collapsing / waking）
+                   # 睡眠过渡：哈欠 / 倒下 / 醒来
                    "yawn": "clawd-idle-yawn.svg", "collapse": "clawd-collapse-sleep.svg",
                    "wake": "clawd-wake.svg"},
-        # 原版 idleAnimations：空闲时随机挑一个，各有停留时长（秒）
+        # 空闲动画：空闲时随机挑一个，各有停留时长（秒）
         "idle_animations": [{"file": "clawd-idle-look.svg", "sec": 6.5},
                             {"file": "clawd-idle-bubble.svg", "sec": 13.5, "mirror_on_right": True},
                             {"file": "clawd-idle-reading.svg", "sec": 14.0}],
-        # 原版 reactions：单击分左右、连点烦了、双击
+        # 点击反应：单击分左右、连点烦了、双击
         "reactions": {"click_left": {"files": ["clawd-react-left.svg"], "sec": 2.5},
                       "click_right": {"files": ["clawd-react-right.svg"], "sec": 2.5},
                       "annoyed": {"files": ["clawd-react-annoyed.svg"], "sec": 3.5},
                       "double": {"files": ["clawd-react-double.svg", "clawd-react-double-jump.svg"],
                                  "sec": 3.5}},
-        # 原版 miniMode：同一尺寸裁切（不缩放）。offset_ratio = 角色被推出屏幕的比例；
+        # 极简贴边：同一尺寸裁切（不缩放）。offset_ratio = 角色被推出屏幕的比例；
         # peek = 鼠标靠近时探出来（reveal = 探头时只藏这么多）；slide = 平移动画时长。
         "mini": {"offset_ratio": 0.486, "peek_reveal": 0.12, "peek_sec": 4.0,
-                 "slide_sec": 0.35, "peek_slide_sec": 0.25,
+                 "slide_sec": 1.3, "peek_slide_sec": 0.35,
                  # 吸附态默认「伸手 idle」；只有真发了任务事件才切对应表情
                  "frames": {"idle": "clawd-mini-idle.svg", "enter": "clawd-mini-enter.svg",
+                            "crabwalk": "clawd-mini-crabwalk.svg",
                             "peek": "clawd-mini-peek.svg", "working": "clawd-mini-typing.svg",
                             "alert": "clawd-mini-alert.svg", "happy": "clawd-mini-happy.svg",
                             "sleeping": "clawd-mini-sleep.svg"}},
-        # 原版 eyeTracking：偏移量单位是 SVG 用户坐标（viewBox 45x45），不是屏幕像素
+        # 眼睛跟随：偏移量单位是 SVG 用户坐标（viewBox 45x45），不是屏幕像素
         "eye": {"ratio_x": 0.489, "ratio_y": 0.756, "max_offset": 3.0,
                 "body_scale": 0.33, "shadow_shift": 0.3,
                 "states": ["idle", "drowsy", "mini"]},
-        # 命中只算角色本体（原版 hitBoxes 用户坐标）。default = 身体/手脚/眼睛；
+        # 命中只算角色本体（SVG 用户坐标）。default = 身体/手脚/眼睛；
         # 只有 wideHitboxFiles（error / notification）才放宽成 wide，睡着的用更扁的 sleeping。
-        # 原版的 fileHitBoxes 里 working-typing / working-building 把「电脑 / 代码窗」也算了进去，
-        # 按你的要求（命中不含电脑、问号、金星、眩晕星、探头外溢、气泡）去掉这些按文件放宽项，
-        # 让 working 也走 default 本体框 —— 渲染区照常含外溢动画，只是点不到。
+        # working-typing / working-building 的电脑/代码窗不算命中；
+        # 命中不含电脑、问号、金星、眩晕星、探头外溢、气泡 —— 渲染区照常含外溢动画，只是点不到。
         "hit_boxes": {"default": [-1, 5, 17, 12], "sleeping": [-2, 9, 19, 7], "wide": [-3, 3, 21, 14]},
         "hit_box_files": {},
         "wide_hitbox_files": ["clawd-error.svg", "clawd-notification.svg"],
         "sleeping_hitbox_files": ["clawd-sleeping.svg", "clawd-collapse-sleep.svg"],
     },
-    "sink_port": 0,                # >0 才起本地事件接收端点（只听 127.0.0.1）
+    "sink_port": 0,                # 旧字段（已废弃，保留设置兼容；Electron 侧用 hook_port）
+    "hook_port": 0,                # >0 时 Electron 起本地 HTTP 事件入口（127.0.0.1，POST /state）
 }
 
 

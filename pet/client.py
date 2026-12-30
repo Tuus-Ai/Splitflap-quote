@@ -1,38 +1,84 @@
-"""PetClient：主程序侧的桌宠客户端（替代旧的 PetWindow）。
+"""PetClient：主程序侧的桌宠客户端（纯事件源 + 设置下发）。
 
-主程序不 import pywebview / 不开线程（除了这里的收包线程）。spawn 桌宠进程，通过 IPC 通信。
-命中用桌宠进程回传的角色包围盒（缓存矩形）。
+桌宠本体（状态机/窗口/交互/坐标）全部在独立 Electron 子应用（pet-electron/）里；
+主程序只发行情事件和菜单设置（IPC 一行一 JSON），不再维护桌宠状态/窗口/命中/拖拽。
+另有一个 2ms 钉光标线程：拖拽期间把光标钉在所在屏 bounds 内侧
+（Win11 会把「按住鼠标+光标到屏幕边」误判成缩放手势；Electron 侧通知拖拽起止）。
 """
 
 from __future__ import annotations
 
+import ctypes
 import os
 import subprocess
 import sys
 import threading
 import time
+from ctypes import wintypes
+from pathlib import Path
 
 from . import ipc
 
 
 class PetClient:
-    def __init__(self, cfg: dict, on_menu=None, on_cfg_set=None):
+    def __init__(self, cfg: dict, on_menu=None, on_cfg_set=None, _spy=None):
         self.cfg = cfg
         self.on_menu = on_menu
-        self.on_cfg_set = on_cfg_set      # 桌宠进程改了设置（比如点 mini 解锁极简）时回调主程序
+        self.on_cfg_set = on_cfg_set      # Electron 回写设置（mini 解锁 / 位置记忆）→ 主程序落盘
+        self._spy = _spy                  # 测试用：看到所有回包
         self.mini = 0
-        self._char = [0.0, 0.0, 0.0, 0.0]     # 本体命中框
-        self._win = [0.0, 0.0, 0.0, 0.0]      # 窗口/元素框（点透明空白不误缩主卡片用）
+        self._char = [0.0, 0.0, 0.0, 0.0]     # 本体命中框（设备像素；来自 geom）
+        self._win = [0.0, 0.0, 0.0, 0.0]      # 窗口/SVG 元素框
         self._server = ipc.Server()
         self._server.start()
         self._proc = None
         self._running = True
-        self._start_worker()
+        self._drag_on = False                 # Electron 通知的拖拽状态（钉光标用）
+        self._spawn_electron()
         threading.Thread(target=self._recv_loop, daemon=True).start()
+        threading.Thread(target=self._pin_loop, daemon=True).start()
 
-    def _kill_stale_workers(self):
-        """清理同 exe 的旧 worker（--pet-worker 是本项目独有，父进程不是我的都算旧的）。
-        PowerShell/WMI 慢，CREATE_NO_WINDOW 防黑框；后台线程跑，别阻塞主线程。"""
+    # ------------------------------------------------ Electron 进程
+    def _electron_paths(self):
+        if getattr(sys, "frozen", False):
+            base = Path(sys.executable).resolve().parent
+            exe = base / "pet-electron" / "SplitflapPet.exe"
+            return (str(exe), None) if exe.exists() else (None, None)
+        root = Path(__file__).resolve().parents[1]
+        exe = root / "pet-electron" / "node_modules" / "electron" / "dist" / "electron.exe"
+        return (str(exe), str(root / "pet-electron")) if exe.exists() else (None, None)
+
+    def _spawn_electron(self):
+        threading.Thread(target=self._kill_stale_electrons, daemon=True).start()
+        exe, appdir = self._electron_paths()
+        if not exe:
+            self._proc = None
+            return
+        cmd = [exe]
+        if appdir:
+            cmd.append(appdir)
+        cmd += ["--ipc-port", str(self._server._port), "--parent-pid", str(os.getpid())]
+        if os.environ.get("PET_TRACE"):
+            cmd.append("--trace")
+        si = None
+        flags = 0
+        if os.name == "nt":
+            flags = subprocess.CREATE_NO_WINDOW
+            si = subprocess.STARTUPINFO()
+            si.dwFlags |= subprocess.STARTF_USESHOWWINDOW
+            si.wShowWindow = 0
+        try:
+            stdout = stderr = subprocess.DEVNULL
+            if os.environ.get("PET_TRACE"):
+                log = open(os.path.join(os.environ.get("TEMP", "."), "pet_electron.log"), "ab")
+                stdout = stderr = log
+            self._proc = subprocess.Popen(cmd, stdin=subprocess.DEVNULL,
+                                          stdout=stdout, stderr=stderr,
+                                          creationflags=flags, startupinfo=si)
+        except OSError:
+            self._proc = None
+
+    def _kill_stale_electrons(self):
         try:
             si = None
             flags = 0
@@ -44,81 +90,129 @@ class PetClient:
             me = os.getpid()
             subprocess.run(
                 ["powershell", "-NoProfile", "-Command",
-                 "Get-CimInstance Win32_Process | Where-Object { "
-                 "$_.CommandLine -like '*--pet-worker*' -and $_.ParentProcessId -ne " + str(me) + " } | "
-                 "ForEach-Object { Stop-Process -Id $_.ProcessId -Force }"],
+                 "Get-CimInstance Win32_Process -Filter \"Name='electron.exe'\" | Where-Object { "
+                 "$_.CommandLine -like '*pet-electron*' -and $_.ParentProcessId -ne " + str(me) + " } | "
+                 "ForEach-Object { "
+                 "$p = Get-CimInstance Win32_Process -Filter (\"ProcessId=\" + $_.ParentProcessId) "
+                 "if (-not $p -or $p.Name -ne 'electron.exe') { "
+                 "Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue } }"],
                 capture_output=True, timeout=10, creationflags=flags, startupinfo=si)
         except Exception:
             pass
 
-    def _start_worker(self):
-        # 先 spawn（快、不阻塞），旧 worker 清理放后台线程（父进程不是我的才清，不误杀新 worker）
-        threading.Thread(target=self._kill_stale_workers, daemon=True).start()
-        if getattr(sys, "frozen", False):
-            cmd = [sys.executable, "--pet-worker", "--pet-port", str(self._server._port),
-                   "--pet-parent-pid", str(os.getpid())]
-        else:
-            cmd = [sys.executable, sys.argv[0], "--pet-worker", "--pet-port", str(self._server._port),
-                   "--pet-parent-pid", str(os.getpid())]
-        si = None
-        flags = 0
-        if os.name == "nt":
-            flags = subprocess.CREATE_NO_WINDOW           # 不闪控制台黑框
-            si = subprocess.STARTUPINFO()
-            si.dwFlags |= subprocess.STARTF_USESHOWWINDOW
-            si.wShowWindow = 0                            # SW_HIDE
-        try:
-            self._proc = subprocess.Popen(cmd, stdin=subprocess.DEVNULL,
-                                          stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
-                                          creationflags=flags, startupinfo=si)
-        except OSError:
-            self._proc = None
-
+    # ------------------------------------------------ 收包
     def _recv_loop(self):
         restarts = 0
         next_restart = 0.0
         while self._running:
             msg = self._server.recv()
             if msg is not None:
+                if self._spy is not None:
+                    self._spy(msg)
                 k = msg.get("t")
-                if k == "geom":
-                    self._char = list(msg.get("char") or [0, 0, 0, 0])
-                    self._win = list(msg.get("win") or msg.get("char") or [0, 0, 0, 0])
+                if k == "hello":
+                    self._server.send({"t": "cfg", "cfg": dict(self.cfg)})
+                elif k == "geom":
+                    s = self._scale()
+                    pos = msg.get("pos") or [0, 0]
+                    hit = msg.get("hit") or [0, 0, 0, 0]
+                    wbox = msg.get("win") or hit
+                    self._char = [(pos[0] + hit[0]) * s, (pos[1] + hit[1]) * s, hit[2] * s, hit[3] * s]
+                    self._win = [(pos[0] + wbox[0]) * s, (pos[1] + wbox[1]) * s, wbox[2] * s, wbox[3] * s]
                     self.mini = 1 if msg.get("mini") else 0
-                elif k == "menu" and self.on_menu is not None:
-                    self.on_menu(int(msg.get("x", 0)), int(msg.get("y", 0)))
                 elif k == "cfg_set" and self.on_cfg_set is not None:
                     self.on_cfg_set(msg.get("key"), msg.get("value"))
+                elif k == "drag":
+                    self._drag_on = bool(msg.get("on"))
                 continue
-            # worker 意外死了 → 重启（连续崩 3 次就不再折腾，桌宠没了主程序照跑）
-            # 正在关（_running=False）就别再拉新 worker，否则会留孤儿
             if (self._running and self._proc is not None and self._proc.poll() is not None
                     and restarts < 3 and time.time() >= next_restart):
                 restarts += 1
                 next_restart = time.time() + 2.0
-                self._start_worker()
+                self._spawn_electron()
             time.sleep(0.05)
+
+    def _scale(self):
+        try:
+            return ctypes.windll.user32.GetDpiForSystem() / 96.0
+        except Exception:
+            return 1.0
+
+    # ------------------------------------------------ 钉光标（4 DIP 微内边距）+ 物理按键看门狗（2ms）
+    # 钉光标只在「光标贴到物理屏幕边」时拉回 4 DIP：挡住 Win11 缩放手势（按住鼠标+光标到屏幕边），
+    # 不限制四角可达范围（窗口可到 [0..wa.w-win.w]，本体锚点光标离边远大于 4 DIP）。
+    def _pin_loop(self):
+        try:
+            u = ctypes.windll.user32
+        except Exception:
+            return
+        pt = wintypes.POINT()
+        warned = False
+        armed = False
+        drag_since = 0.0
+        while self._running:
+            if self._drag_on:
+                if drag_since == 0.0:
+                    drag_since = time.time()
+                    # 只有真实按键按住才武装看门狗（合成 mouse_event 不更新异步按键状态）
+                    armed = bool(u.GetAsyncKeyState(1) & 0x8000)
+                try:
+                    u.GetCursorPos(ctypes.byref(pt))
+                    hmon = u.MonitorFromPoint(pt, 2)
+
+                    class MI(ctypes.Structure):
+                        _fields_ = [("cbSize", wintypes.DWORD), ("rcMonitor", wintypes.RECT),
+                                    ("rcWork", wintypes.RECT), ("dwFlags", wintypes.DWORD)]
+                    info = MI()
+                    info.cbSize = ctypes.sizeof(info)
+                    if hmon and u.GetMonitorInfoW(hmon, ctypes.byref(info)):
+                        b = info.rcMonitor
+                        m = 6          # 4 DIP × 1.5：只在贴边时微拉回
+                        nx = max(b.left + m, min(pt.x, b.right - m))
+                        ny = max(b.top + m, min(pt.y, b.bottom - m))
+                        if (nx, ny) != (pt.x, pt.y):
+                            u.SetCursorPos(nx, ny)
+                    # 看门狗：真实拖拽持续 >1s 且左键物理已松开（pointerup 丢失）→ 让 Electron 结束拖拽
+                    if armed and time.time() - drag_since > 1.0 and not (u.GetAsyncKeyState(1) & 0x8000):
+                        if not warned:
+                            warned = True
+                            self._server.send({"t": "ctrl", "c": "drag-end"})
+                    else:
+                        warned = False
+                except Exception:
+                    pass
+            else:
+                drag_since = 0.0
+                warned = False
+                armed = False
+            time.sleep(0.002)
 
     # ------------------------------------------------ 主程序调用
     def emit(self, type, message="", symbol="", level="info", **data):
         self._server.send({"t": "ev", "type": type, "message": message,
-                           "symbol": symbol, "level": level, "data": data})
+                           "symbol": symbol, "level": level, "data": data,
+                           "ts": time.time()})
 
     def set_cfg(self, cfg: dict):
-        self._server.send({"t": "cfg", "cfg": cfg})
+        self.cfg.update(cfg)
+        self._server.send({"t": "cfg", "cfg": dict(cfg)})
+
+    def test_cmd(self, c: str, x=None, y=None):
+        m = {"t": "test", "c": c}
+        if x is not None:
+            m["x"] = x
+            m["y"] = y
+        self._server.send(m)
 
     def hit(self, x: int, y: int) -> bool:
-        """点的是不是角色本体（身体/手脚/眼睛）。"""
         l, t, w, h = self._char
         return w > 0 and l <= x <= l + w and t <= y <= t + h
 
     def in_window(self, x: int, y: int) -> bool:
-        """点的是不是桌宠窗口区域（含透明/空白，用于不误缩主卡片）。"""
         l, t, w, h = self._win
         return w > 0 and l <= x <= l + w and t <= y <= t + h
 
     def set_input(self, on: bool):
-        """菜单开着时关掉桌宠的鼠标响应（点桌面关菜单不该触发它的交互）。"""
         self._server.send({"t": "ctrl", "c": "input", "v": bool(on)})
 
     def show(self):
@@ -128,30 +222,31 @@ class PetClient:
         self._server.send({"t": "ctrl", "c": "hide"})
 
     def snap_to_nearest_edge(self):
-        self._server.send({"t": "ctrl", "c": "mini", "v": True})
+        self._server.send({"t": "cfg", "cfg": {"mini_mode": True}})
 
     def set_topmost(self, on: bool):
-        """菜单开着时把桌宠窗口降下来（不被 topmost 挡住菜单），关菜单再恢复。"""
         self._server.send({"t": "ctrl", "c": "topmost", "v": bool(on)})
 
     def _exit_mini(self):
-        self._server.send({"t": "ctrl", "c": "mini", "v": False})
+        self._server.send({"t": "cfg", "cfg": {"mini_mode": False}})
 
     def close(self):
-        """退出：先让 worker 自己退，带超时；不退再 terminate / kill，别留孤儿。"""
         self._running = False
         self._server.send({"t": "ctrl", "c": "quit"})
-        if self._proc is not None:
+        proc, self._proc = self._proc, None
+        if proc is not None:
             try:
-                self._proc.wait(timeout=2.0)             # 等它正常退出
+                proc.wait(timeout=2.0)
             except subprocess.TimeoutExpired:
                 try:
-                    self._proc.terminate()
-                    self._proc.wait(timeout=1.0)
+                    proc.terminate()
+                    proc.wait(timeout=1.0)
                 except (subprocess.TimeoutExpired, OSError):
                     try:
-                        self._proc.kill()
+                        proc.kill()
                     except OSError:
                         pass
-            self._proc = None
-        self._server.stop()
+        try:
+            self._server.stop()
+        except Exception:
+            pass

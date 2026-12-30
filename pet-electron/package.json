@@ -3,11 +3,36 @@
   "version": "0.1.0",
   "private": true,
   "main": "main.js",
-  "description": "Splitflap-quote 桌宠渲染进程（Electron，等价原版 clawd-on-desk 的分层窗口）",
+  "description": "Splitflap-quote 桌宠（纯 Electron：双窗口、状态机、交互）",
   "scripts": {
     "start": "electron ."
   },
   "devDependencies": {
-    "electron": "^45.8.2"
+    "electron": "^45.8.2",
+    "electron-builder": "^26.18.0"
+  },
+  "build": {
+    "appId": "com.splitflapquote.pet",
+    "productName": "SplitflapPet",
+    "directories": {
+      "output": "dist"
+    },
+    "files": [
+      "main.js",
+      "state.js",
+      "renderer.js",
+      "styles.css",
+      "package.json"
+    ],
+    "extraResources": [
+      {
+        "from": "../pet/assets/clawd",
+        "to": "pet-assets"
+      }
+    ],
+    "win": {
+      "target": "dir"
+    },
+    "compression": "store"
   }
 }

@@ -1,15 +1,50 @@
-/* 桌宠渲染样式（自己写，不抄原版 AGPL） */
+/* 桌宠渲染样式：只管布局、气泡、光标。
+   动画（呼吸 / 眨眼 / 摆臂 / 各状态小剧场）都在 SVG 自带的 <style> 里，这里不要覆盖。 */
+
 html, body { margin: 0; padding: 0; background: transparent !important; overflow: hidden;
              width: 100vw; height: 100vh; user-select: none; }
-#stage { position: absolute; left: 0; top: 0; width: 100vw; height: 170px; }
-#stage svg { position: absolute; left: 0; bottom: 0; width: 100%; height: 100%; overflow: visible; }
+#stage, #stage svg { background: transparent !important; }
+
+/* ---- 布局：角色在上、气泡在下（尺寸常量与 Python 侧一致）---- */
+/* 固定渲染尺寸（与 WIN_W/WIN_H 一致，不随窗口被 OS 拉宽而变）：
+   Win11 缩放手势偶尔把窗口拉宽，若布局用 100vw 则 svg 居中偏移跟着变 → 命中框漂移。
+   固定 336×178 后，窗口宽度变化不影响角色位置与 hitRect 偏移。 */
+#stage { position: absolute; left: 0; top: 22px; width: 336px;
+         height: 178px; overflow: visible; }
+#stage svg { position: absolute; left: 0; bottom: 0; width: 336px; height: 178px;
+             overflow: visible; }
+
+/* ---- 气泡：下方、白底、圆角、淡描边、尾巴朝上 ---- */
 #bubble { position: absolute; left: 50%; transform: translateX(-50%);
-          top: 176px; background: #fff; color: #1e2026; border: 1px solid #d0d0d6;
-          border-radius: 6px; padding: 6px 10px; font: 12px/17px "Microsoft YaHei UI", sans-serif;
-          max-width: 320px; white-space: pre-wrap; display: none; z-index: 5; }
+          top: calc(22px + 178px + 6px);
+          background: #fff; color: #1e2026;
+          border: 1px solid #d0d0d6; border-radius: 6px;
+          padding: 6px 10px; font: 12px/17px "Microsoft YaHei UI", sans-serif;
+          box-sizing: border-box; overflow: hidden;
+          display: none; z-index: 5; }
+#bubble::before { content: ""; position: absolute; left: 50%; top: -5px;
+          margin-left: -4px; border: 4px solid transparent;
+          border-bottom-color: #fff; }  /* 小尾巴指向上方角色 */
 #bubble.show { display: block; }
-#bubble-pin { float: right; cursor: pointer; opacity: .55; margin-left: 8px; }
-body.dragging #stage svg { transform: translateY(3px) scaleY(0.96); }
+/* 固定宽度：简略 1 行、详细 2 行，超宽截断成 …，不挤成窄条 */
+#bubble.brief { width: 248px; }
+#bubble.brief #bubble-body { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+#bubble.detail { width: 320px; }
+#bubble.detail #bubble-body { display: -webkit-box; -webkit-box-orient: vertical;
+          -webkit-line-clamp: 2; overflow: hidden; white-space: pre-wrap; word-break: break-all; }
+#bubble .pin { position: absolute; right: 6px; top: 50%; margin-top: -8px;
+          width: 13px; height: 16px; cursor: pointer; opacity: .55; }
+#bubble .pin.pinned { opacity: 1; color: #3fd0c9; }
+#bubble .body { padding-right: 20px; }   /* 给图钉留白 */
+#bubble.pinned { background: #fff; border-color: #3fd0c9; }
+
+/* ---- 光标：悬停手型，按住变移动 ---- */
 #stage { cursor: default; }
 body.grabbable #stage { cursor: pointer; }
 body.grabbing #stage { cursor: grabbing; }
+
+/* ---- 拖拽：不叠加压扁/lean/eye 偏移 —— 本体在光标下纹丝不动（挤眼晃腿来自 drag 帧自带动画）---- */
+body.dragging #eyes-js, body.dragging #body-js, body.dragging #shadow-js { transition: none !important; }
+
+/* mini 不画气泡（角色本身同一尺寸，只是被屏幕边裁掉） */
+body.mini #bubble { display: none; }

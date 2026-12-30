@@ -1458,7 +1458,7 @@ class QuoteWidget:
         self._was_viewable = False  # 上一轮窗口是否可见（防止托盘恢复时误判）
         self._clock_sig = None      # 市场状态 / 时段 / 倒计时签名（变化才重绘）
         self._last_market_state = None
-        # 桌宠：可选模块，默认关闭 —— 关着时 _emit 全是空操作，行为与原版一致
+        # 桌宠：可选模块，默认关闭 —— 关着时 _emit 全是空操作，行为与未启用时完全一致
         self._pet = None
         self._bus = None
         self._sink = None
@@ -1703,13 +1703,13 @@ class QuoteWidget:
 
     # ------------------------------------------------ 桌宠（可选模块）
     def _pet_start(self):
-        """启动桌宠独立进程 + IPC 客户端。主程序不 import pywebview、不开 webview 线程。"""
+        """启动桌宠：spawn Electron 渲染子进程 + 本进程内跑状态机脑线程。"""
         from pet.events import SignalWatch, ThresholdWatch
         from pet.client import PetClient
         self._thr = ThresholdWatch(self._pet_cfg["thresholds"])
         self._sig = SignalWatch()
         self._pet = PetClient(self._pet_cfg,
-                              on_menu=None,     # pet 右键不弹菜单（功能都在主卡片「桌宠」级联）
+                              on_menu=None,     # pet 不弹右键菜单（功能都在主卡片「桌宠」级联）
                               on_cfg_set=lambda k, v: self.root.after(0, lambda: self._on_pet_cfg_set(k, v)))
 
     def _pet_stop(self):
@@ -1768,14 +1768,25 @@ class QuoteWidget:
             self._pet.set_cfg(cfg)              # 运行时变更：显示/隐藏/气泡/极简等
 
     def _build_pet_menu(self):
-        """桌宠右键菜单（先精简到显示/隐藏 + 极简模式）。"""
+        """桌宠菜单（旧构造器，保留兼容）：显示/隐藏 + 极简模式 + 会议模式。"""
         cmd = self._pet_cmd
         m = tk.Menu(self.root, tearoff=0, bg=PANEL, fg=TEXT, activebackground=LINE,
                     activeforeground=TEXT, selectcolor=TEXT)
         m.add_checkbutton(label="显示/隐藏", variable=self._v_pet_vis, command=cmd(self._on_pet_menu))
         m.add_checkbutton(label="极简模式", variable=self._v_mini, command=cmd(self._on_pet_menu))
+        # 会议模式：隐藏 + 静默，到点自动恢复；生效中显示剩余
+        left = self._meeting_left()
+        mt = tk.Menu(m, tearoff=0, bg=PANEL, fg=TEXT, activebackground=LINE,
+                     activeforeground=TEXT, selectcolor=TEXT)
+        mt.add_command(label="隐藏 30 分钟", command=cmd(lambda: self._pet_meeting(30)))
+        mt.add_command(label="隐藏 1 小时", command=cmd(lambda: self._pet_meeting(60)))
+        mt.add_command(label="隐藏 2 小时", command=cmd(lambda: self._pet_meeting(120)))
+        if left:
+            mt.add_command(label=f"结束（剩 {left}）", command=cmd(self._pet_meeting_end))
+        m.add_cascade(label=("会议模式 · 剩" + left) if left else "会议模式", menu=mt)
         m.bind("<Escape>", lambda e: self._close_pet_menu())
         return m
+
 
     def _pet_menu_at(self, x, y):
         """桌宠右键菜单：m.post（不阻塞）+ grab_set_global，菜单窗口提为 topmost（桌宠是
@@ -1892,10 +1903,20 @@ class QuoteWidget:
         self.root.after(5000, self._poll_meeting)
 
     def _on_pet_cfg_set(self, key, value):
-        """桌宠进程自己改了设置（比如点 mini 解锁极简）：同步勾选态并落盘。"""
+        """桌宠进程自己改了设置（比如点 mini 解锁极简 / 拖拽后位置记忆）：同步并落盘。"""
         if key == "mini_mode":
             self._v_mini.set(bool(value))
             self._on_pet_menu()
+        elif key == "pet_pos" and isinstance(value, (list, tuple)) and len(value) == 2:
+            try:
+                self._pet_cfg["pet_pos"] = [int(value[0]), int(value[1])]
+            except (TypeError, ValueError):
+                return
+            st = load_settings()
+            p = st.get("pet") if isinstance(st.get("pet"), dict) else {}
+            p["pet_pos"] = self._pet_cfg["pet_pos"]
+            st["pet"] = p
+            save_settings(st)
 
     def _pet_toggle_visible(self):
         self._v_pet_vis.set(not self._v_pet_vis.get())
@@ -1946,7 +1967,18 @@ class QuoteWidget:
                      activeforeground=TEXT, selectcolor=TEXT)
         pm.add_checkbutton(label="桌宠模块", variable=self._v_pet, command=self._on_pet_menu)
         pm.add_checkbutton(label="显示桌宠", variable=self._v_pet_vis, command=self._on_pet_menu)
+        # 桌宠级联菜单：极简模式 → 休眠（免打扰） → 会议模式
         pm.add_checkbutton(label="极简模式", variable=self._v_mini, command=self._on_pet_menu)
+        pm.add_checkbutton(label="休眠（免打扰）", variable=self._v_dnd, command=self._on_pet_menu)
+        meet = tk.Menu(pm, tearoff=0, bg=PANEL, fg=TEXT, activebackground=LINE,
+                       activeforeground=TEXT, selectcolor=TEXT)
+        meet.add_command(label="隐藏 30 分钟", command=lambda: self._pet_meeting(30))
+        meet.add_command(label="隐藏 1 小时", command=lambda: self._pet_meeting(60))
+        meet.add_command(label="隐藏 2 小时", command=lambda: self._pet_meeting(120))
+        left = self._meeting_left()
+        if left:
+            meet.add_command(label=f"结束（剩 {left}）", command=self._pet_meeting_end)
+        pm.add_cascade(label=("会议模式 · 剩" + left) if left else "会议模式", menu=meet)
         pm.add_separator()
         bub = tk.Menu(pm, tearoff=0, bg=PANEL, fg=TEXT, activebackground=LINE,
                       activeforeground=TEXT, selectcolor=TEXT)
@@ -1956,7 +1988,7 @@ class QuoteWidget:
         pm.add_cascade(label="气泡", menu=bub)
         pm.add_checkbutton(label="重要提醒自动弹", variable=self._v_bubble_auto,
                            command=self._on_pet_menu)
-        m.add_cascade(label="桌宠", menu=pm)   # 桌宠功能统一在主卡片右键（pet 自己不再弹菜单）
+        m.add_cascade(label="桌宠", menu=pm)
         m.add_command(label="最小化到托盘", command=self._minimize_to_tray)
         m.add_separator()
         m.add_command(label="退出", command=self._quit)
@@ -3814,16 +3846,9 @@ def main() -> int:
     ap.add_argument("--watchlist", help="逗号分隔的自选列表")
     ap.add_argument("--dump-render", metavar="PNG", help="只渲染卡片并保存到该文件后退出（自检用）")
     ap.add_argument("--debug", action="store_true", help="打印渲染诊断信息")
-    ap.add_argument("--pet-worker", action="store_true", help=argparse.SUPPRESS)   # 桌宠子进程内部用
-    ap.add_argument("--pet-port", type=int, help=argparse.SUPPRESS)
-    ap.add_argument("--pet-parent-pid", type=int, default=0, help=argparse.SUPPRESS)
     args = ap.parse_args()
 
-    if args.pet_worker:                       # 桌宠独立进程：pywebview 自己管 DPI，不要设 DPI 感知
-        from pet.pet_process import run_worker
-        return run_worker(args.pet_port or 0, args.pet_parent_pid)
-
-    # Windows DPI 感知：必须在建 Tk 窗口之前调用（worker 进程在上面已返回，不走到这里）
+    # Windows DPI 感知：必须在建 Tk 窗口之前调用
     try:
         ctypes.windll.shcore.SetProcessDpiAwareness(1)
     except Exception:

@@ -84,6 +84,25 @@ def test_pet_menu_disabled():
     s.root.destroy()
 
 
+def test_pet_menu_meeting_cascade():
+    """桌宠菜单带会议模式级联：30 分钟 / 1 小时 / 2 小时；生效中显示剩余。"""
+    s = mk_stub()
+    items = dump(s._build_pet_menu())
+    meet = [x for x in items if isinstance(x, tuple) and "会议" in x[0]]
+    assert meet, f"要有会议模式级联: {items}"
+    sub = meet[0][1]
+    assert "隐藏 30 分钟" in sub and "隐藏 1 小时" in sub and "隐藏 2 小时" in sub, sub
+    labels = [x[0] if isinstance(x, tuple) else x for x in items]
+    assert "退出" not in labels and "重置位置" not in labels, f"pet 本体菜单已撤销: {labels}"
+    s._pet_meeting(60)
+    items2 = dump(s._build_pet_menu())
+    meet2 = [x for x in items2 if isinstance(x, tuple) and "会议" in x[0]][0]
+    assert "剩" in meet2[0], f"生效中显示剩余: {meet2[0]}"
+    assert any("结束" in x for x in meet2[1]), f"带结束项: {meet2[1]}"
+    s._pet_meeting_end()
+    s.root.destroy()
+
+
 def test_meeting_durations_persist_and_restore():
     """会议时长的逻辑还留着（菜单项先收起了），选中后照样落盘、到点自动恢复。"""
     s = mk_stub()
