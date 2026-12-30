@@ -54,6 +54,20 @@
 
 ---
 
+## 功能特性
+
+- **翻牌价格**：A 股 / 港股 / 美股，红涨绿跌，统一小数位与货币单位
+- **五种周期 + 图表**：分时 / 5 日 / 日 K / 周 K / 月 K；MA 5 / 20 / 60、VWAP 均价线、十字线、趋势叠加（趋势信号 / ALMA 丝带）
+- **搜索与自选**：名称或代码搜索换股；自选最多 20 只，每行实时价 / 涨跌额 / 涨跌幅
+- **多市场**：交易时段与倒计时、自动休市日、量比；亮 / 暗主题、圣诞限定皮肤
+- **窗口形态**：贴顶收成迷你登机牌、拖下最小化到托盘、单实例
+- **可选桌宠（默认关）**：Clawd 跟着行情换状态，可拖拽、贴边极简、睡眠 / 免打扰 / 会议、气泡、主题与装扮接口、本地 HTTP 钩子
+- **只读行情**：数据来自公开接口，不荐股、不预测、不承诺收益
+
+完整功能说明：[docs/guides/features.zh-CN.md](docs/guides/features.zh-CN.md)
+
+---
+
 ## 登机牌式翻牌价格
 
 <p align="center">
@@ -567,6 +581,14 @@ curl -X POST 127.0.0.1:23333/state -d '{"type":"quote.threshold","message":"⚠�
 **DPI**：canvas 坐标单位是物理像素，PhotoImage 也必须是物理尺寸，所以渲染时按屏幕缩放系数（`winfo_fpixels("1i")/96`）输出。
 
 **点击外部最小化**用 `GetAsyncKeyState` 的**低位（latched）**做按下检测 + 光标是否在窗口矩形外，60ms 轮询。只看高位会漏掉短于轮询间隔的点击。
+
+---
+
+## 致谢
+
+- Clawd 像素画参考自 [clawd-tank](https://github.com/marciogranzotto/clawd-tank) by [@marciogranzotto](https://github.com/marciogranzotto)
+- Clawd 角色设计归属 [Anthropic](https://www.anthropic.com)。本项目是非官方粉丝项目，与 Anthropic 无官方关联；桌宠素材不在 MIT 许可范围内，详见 `pet-electron/assets/clawd/ASSETS-NOTICE.md`
+- 行情数据来自新浪 / 腾讯等公开接口，仅供展示
 
 ---
 

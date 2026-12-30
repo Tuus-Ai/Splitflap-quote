@@ -31,7 +31,8 @@
 - **代码**（`pet/`、`pet-electron/`、`tools/`、主程序里的桌宠钩子）：MIT。状态机、IPC、窗口、渲染层
   都是独立实现；状态机与动画规则按公开行为与通用设计自行实现。
 - **Clawd SVG 素材及其内嵌的动画样式**：角色版权归 Anthropic / 原作者。它们**不在 MIT 范围内**；
-  本项目是非官方粉丝项目，与 Anthropic 无关联、未获其背书。
+  本项目是非官方粉丝项目，与 Anthropic 无关联、未获其背书。Clawd 像素画参考自 clawd-tank
+  (https://github.com/marciogranzotto/clawd-tank) by @marciogranzotto。
 - 仓库里只放 Clawd，不打包其他角色素材。
 - 换成原创角色：把 SVG 放进任意主题目录（`theme.json` + `assets/<主题>/`），改 `theme.json` 的
   `states` / `mini.states` / `idleAnimations` / `reactions`，把目录路径写进

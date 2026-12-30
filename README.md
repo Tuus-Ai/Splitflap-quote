@@ -54,6 +54,20 @@ Requirements: **Windows 10 / 11** (64-bit).
 
 ---
 
+## Features
+
+- **Split-flap prices**: A-shares / Hong Kong / US, red up / green down, one decimal and currency rule
+- **Five periods + charts**: intraday / 5-day / daily / weekly / monthly K; MA 5 / 20 / 60, VWAP line, crosshair, trend overlay (trend signal / ALMA ribbon)
+- **Search and watchlist**: switch symbols by name or code; up to 20 watchlist entries with live price / change / change %
+- **Multi-market**: trading sessions and countdown, automatic holiday calendar, volume ratio; light / dark theme, Christmas skin
+- **Window modes**: snap to the top edge as a mini ticket, drag down to minimize to tray, single instance
+- **Optional desktop pet (off by default)**: a Clawd that changes state with the market — draggable, mini mode, sleep / DND / meeting, bubble, theme and accessory interface, local HTTP hook
+- **Read-only**: data from public endpoints; no stock picks, forecasts or return promises
+
+Full feature guide: [docs/guides/features.md](docs/guides/features.md)
+
+---
+
 ## Split-flap price display
 
 <p align="center">
@@ -589,6 +603,14 @@ Single file `splitflap_quote.py`, about 3700 lines, no framework; plus an option
 **DPI**: canvas coordinates are physical pixels and the PhotoImage must match the physical size, so the render uses the screen scale factor (`winfo_fpixels("1i")/96`).
 
 **Minimize on outside click** uses the **low (latched) bit** of `GetAsyncKeyState` for press detection plus a check that the cursor is outside the window rectangle, polled every 60ms. Looking only at the high bit misses clicks shorter than the polling interval.
+
+---
+
+## Acknowledgements
+
+- Clawd pixel art references [clawd-tank](https://github.com/marciogranzotto/clawd-tank) by [@marciogranzotto](https://github.com/marciogranzotto)
+- The Clawd character design belongs to [Anthropic](https://www.anthropic.com). This is an unofficial fan project, not affiliated with Anthropic; the pet assets are not covered by the MIT licence — see `pet-electron/assets/clawd/ASSETS-NOTICE.md`
+- Market data comes from public Sina / Tencent endpoints, for display only
 
 ---
 
