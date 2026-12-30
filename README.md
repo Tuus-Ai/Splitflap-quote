@@ -443,7 +443,8 @@ the pin on the right.
 (question marks, stars, accessories, the peek wave) is **not clipped**; the hit rectangle is the **character body box**
 (no computer / question mark / stars / bubble — transparent margins are not clickable either).
 
-**Mini / edge snapping**: two ways into mini (menu toggle and drag-to-edge stay **consistent**, both persist to settings). **Eye direction in mini**: while parked at an edge the eyes **look inward** (left when snapped left, right when snapped right); **while sliding they follow the movement direction** (left while sliding left, right while sliding right); peeking (the character slides out) or expanding restores full mouse tracking, and while asleep / do-not-disturb the pet keeps the mini-sleep pose regardless of mouse movement:
+**Mini / edge snapping**: two ways into mini (menu toggle and drag-to-edge stay **consistent**, both persist to settings). **Snapped side**: on the right the artwork is used as-is (the waving hand is the left one, pointing inward); **on the left everything is mirrored** (the waving hand becomes the right one, pointing inward, with the body and animation direction flipped).
+**Eye direction in mini**: while parked at an edge the eyes **look inward** (left when snapped left, right when snapped right); **while sliding they follow the movement direction** (left while sliding left, right while sliding right); peeking (the character slides out) or expanding restores full mouse tracking, and while asleep / do-not-disturb the pet keeps the mini-sleep pose regardless of mouse movement:
 ① turning on 极简模式 switches the pet to the **crabwalk sprite** (clawd-mini-crabwalk) and it **walks slowly**
 (0.12px/ms, ease-out quad) toward the nearest edge of its own display, then **parabola-jumps fully off-screen in 350ms**
 (40px arc peak) → pauses 300ms → lands at the mini spot, plays the **3.2s mini-enter animation** → mini-idle; ② dragging in

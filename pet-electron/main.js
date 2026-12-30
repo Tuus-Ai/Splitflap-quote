@@ -145,14 +145,16 @@ function art(t) {
   const th = CFG.theme;
   if (mini) {
     const ph = miniPhase;
-    if (ph === 'crabwalk') return [th.mini.frames.crabwalk || 'clawd-mini-crabwalk.svg', false];
+    // 贴左时整体镜像：右手招向屏内（贴右时原生左手已朝屏内）
+    const m = mini === 1;
+    if (ph === 'crabwalk') return [th.mini.frames.crabwalk || 'clawd-mini-crabwalk.svg', m];
     if (ph === 'jump' || ph === 'pre' || ph === 'enter') {
       const fr = CFG.dnd ? (th.mini.frames.enter_sleep || 'clawd-mini-enter-sleep.svg')
                          : (th.mini.frames.enter || 'clawd-mini-enter.svg');
-      return [fr, false];
+      return [fr, m];
     }
-    if (peek) return [miniArt(t), false];
-    if (ph !== 'slide') return [miniArt(t), false];
+    if (peek) return [miniArt(t), m];
+    if (ph !== 'slide') return [miniArt(t), m];
   }
   const fr = th.frames;
   if (t < pet.dizzy_until) return [fr.dizzy || fr.idle, false];
@@ -221,18 +223,24 @@ function trackEyes(t) {
     const k = Math.min(1, d / (WIN_W * 0.6)) * eye.max_offset / d;
     tx = dx * k; ty = dy * k;
   }
-  // 极简态的眼睛方向：
+  // 极简态的眼睛方向（视觉方向）：
   //   - 平移过程中：看移动方向（往左滑看左、往右滑看右）
-  //   - 静止贴边：贴左看右、贴右看左（角色半藏在屏外、朝屏内探头张望）
+  //   - 静止贴边：朝屏内（贴左看右、贴右看左）
   //   - 探头（角色探出来）或展开后：完全跟随鼠标
-  // 纵向始终跟随鼠标；睡着/眩晕/拖拽的优先级在前面已判。
+  // 贴左时整体镜像，SVG 内的 tx 会随之左右翻转 → 视觉方向 = mirror × tx，这里先算出视觉方向
+  // 再换算回内部 tx（视觉 = mirror × 内部 → 内部 = 视觉 × mirror）。
+  let fastEye = false;
   if (mini && !peek) {
+    const mirror = mini === 1 ? -1 : 1;
     const moving = miniAnim && ['crabwalk', 'slide', 'jump', 'pre', 'enter'].includes(miniPhase);
-    tx = moving
-      ? (Math.sign(miniAnim.x1 - miniAnim.x0) || 1) * eye.max_offset
-      : (mini === 1 ? 1 : -1) * eye.max_offset;
+    const visual = moving
+      ? (Math.sign(miniAnim.x1 - miniAnim.x0) || 1)
+      : (mini === 1 ? 1 : -1);
+    tx = visual * mirror * eye.max_offset;
+    fastEye = moving;      // 平移中直接切向移动方向（缓动会看起来"没生效"）
   }
-  pupilF = [pupilF[0] + (tx - pupilF[0]) * EYE_LERP, pupilF[1] + (ty - pupilF[1]) * EYE_LERP];
+  const kx = fastEye ? 1 : EYE_LERP;
+  pupilF = [pupilF[0] + (tx - pupilF[0]) * kx, pupilF[1] + (ty - pupilF[1]) * EYE_LERP];
   pupil = [Math.round(pupilF[0] * 10) / 10, Math.round(pupilF[1] * 10) / 10];
   win.webContents.send('eye', { pupil });
 }

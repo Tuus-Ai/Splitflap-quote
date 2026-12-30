@@ -79,15 +79,23 @@ function ok(name, cond, detail) {
 }
 
 // 7) mini 眼睛方向规则（与 main.js trackEyes 一致）：
-//    静止贴边：贴左看右、贴右看左（角色朝屏内张望）；平移中：看移动方向
+//    贴左整体镜像 → 视觉方向 = -内部 tx；静止朝屏内；平移中看移动方向
 {
   const M = CFG.theme.eye.max_offset;
-  const staticDir = (mini) => (mini === 1 ? 1 : -1) * M;      // 贴左(1)看右(+)
-  const moveDir = (x0, x1) => (Math.sign(x1 - x0) || 1) * M;    // 往左滑看左(-)
-  ok('极简贴左静止：看右', staticDir(1) > 0, String(staticDir(1)));
-  ok('极简贴右静止：看左', staticDir(2) < 0, String(staticDir(2)));
-  ok('往左滑：看左', moveDir(400, 0) < 0, String(moveDir(400, 0)));
-  ok('往右滑：看右', moveDir(0, 400) > 0, String(moveDir(0, 400)));
+  // main.js：视觉方向 = sign（静止朝屏内 / 移动看方向）；内部 tx = 视觉 × mirror
+  const seen = (mini, x0, x1) => {
+    const sign = x1 === undefined ? (mini === 1 ? 1 : -1) : (Math.sign(x1 - x0) || 1);
+    return sign * M;                  // 视觉方向
+  };
+  const inner = (mini, x0, x1) => {
+    const mirror = mini === 1 ? -1 : 1;
+    return seen(mini, x0, x1) * mirror;   // 内部 tx
+  };
+  ok('极简贴左静止：看右（屏内）', seen(1) > 0, String(seen(1)));
+  ok('极简贴右静止：看左（屏内）', seen(2) < 0, String(seen(2)));
+  ok('极简往左滑：看左', seen(1, 400, 0) < 0, String(seen(1, 400, 0)));
+  ok('极简往右滑：看右', seen(2, 0, 400) > 0, String(seen(2, 0, 400)));
+  ok('贴左内部 tx 为负（镜像后视觉朝右）', inner(1) < 0, String(inner(1)));
 }
 
 console.log(bad ? `\n${bad} FAILED` : '\nALL PASSED');
