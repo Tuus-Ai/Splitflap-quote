@@ -133,8 +133,9 @@ function place(x, y) {
 function miniArt(t) {
   const fr = CFG.theme.mini.frames;
   if (peek) return fr.peek || fr.idle;
-  if (t - lastMoveT < (CFG.move_hold_sec || 1.2)) return fr.idle;
+  // 睡着/打盹优先于「鼠标刚动」：睡着了不会被鼠标活动唤醒（只有点击/拖拽才醒）
   if (pet.state === 'sleeping' || pet.drowsy) return fr.sleeping || fr.idle;
+  if (t - lastMoveT < (CFG.move_hold_sec || 1.2)) return fr.idle;
   if (pet.state === 'approval' || pet.state === 'error') return fr.alert || fr.idle;
   if (pet.state === 'success') return fr.happy || fr.idle;
   if (pet.busy_level > 0 && ['thinking', 'working', 'editing'].includes(pet.state)) return fr.working || fr.idle;
@@ -220,6 +221,9 @@ function trackEyes(t) {
     const k = Math.min(1, d / (WIN_W * 0.6)) * eye.max_offset / d;
     tx = dx * k; ty = dy * k;
   }
+  // mini 静止态：角色半藏在屏幕外，眼睛看向贴边那一侧（贴左看左、贴右看右），
+  // 纵向仍跟随鼠标；探头（角色探出来）后恢复完全跟随鼠标。
+  if (mini && !peek) tx = (mini === 1 ? -1 : 1) * eye.max_offset;
   pupilF = [pupilF[0] + (tx - pupilF[0]) * EYE_LERP, pupilF[1] + (ty - pupilF[1]) * EYE_LERP];
   pupil = [Math.round(pupilF[0] * 10) / 10, Math.round(pupilF[1] * 10) / 10];
   win.webContents.send('eye', { pupil });
@@ -352,15 +356,14 @@ function handleMsg(m) {
     Object.assign(CFG, m.cfg || {});
     ensureHook(CFG.hook_port);
     pushCfgToRenderer();
-    if (CFG.meeting) { win.hide(); hitWin.hide(); }
-    else if (CFG.visible) win.show();
-    else win.hide();
+    if (CFG.meeting || !CFG.visible) { win.hide(); hideHitWin(); }
+    else { win.show(); showHitWin(); }        // 恢复时连输入窗一起放回来
     if (CFG.mini_mode && !mini) enterMini(null, true);
     else if (!CFG.mini_mode && mini) exitMini(false);
     if (!restored && CFG.pet_pos) restorePos();    // 等 hitRectClient 就绪，restorePos 内再置 restored
   } else if (m.t === 'ctrl') {
-    if (m.c === 'show') win.show();
-    else if (m.c === 'hide') { win.hide(); hitWin.hide(); }
+    if (m.c === 'show') { win.show(); showHitWin(); }
+    else if (m.c === 'hide') { win.hide(); hideHitWin(); }
     else if (m.c === 'input') inputOn = !!m.v;
     else if (m.c === 'topmost') { win.setAlwaysOnTop(!!m.v, 'screen-saver'); hitWin.setAlwaysOnTop(!!m.v, 'screen-saver'); }
     else if (m.c === 'drag-end') {
@@ -383,6 +386,8 @@ function handleMsg(m) {
     else if (m.c === 'status') send({ t: 'status', pos: win.getPosition(),
                                        hit: hitWin ? hitWin.getPosition() : null,
                                        hitBounds: hitWin ? hitWin.getBounds() : null,
+                                       winVisible: win ? win.isVisible() : false,
+                                       hitVisible: hitWin ? hitWin.isVisible() : false,
                                        rect: hitRectClient,
                                        art: artNow, mini, phase: miniPhase,
                                        state: pet.state, bubble: pet.bubble,
@@ -556,6 +561,18 @@ ipcMain.on('to-main', (e, obj) => {
   if (obj && obj.t === 'geom' && win) { obj.pos = win.getPosition(); obj.mini = !!mini; }
   send(obj);
 });
+// 恢复输入窗：会议/DND 退出后必须把 hitWin 放回来，否则 pet 看得见但点不动。
+// setIgnoreMouseEvents(false) 保证可交互；syncHit() 按当前本体命中框重新对齐位置与形状。
+function showHitWin() {
+  if (!hitWin) return;
+  hitWin.setIgnoreMouseEvents(false);
+  hitWin.show();
+  syncHit();
+}
+function hideHitWin() {
+  if (hitWin) hitWin.hide();
+}
+
 function syncHit() {
   if (!win || !hitWin || !hitRectClient) return;
   const [wx, wy] = win.getPosition();

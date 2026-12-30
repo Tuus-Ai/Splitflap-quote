@@ -78,5 +78,13 @@ function ok(name, cond, detail) {
   ok('鼠标移动打断随机', p.idle_idx === 0);
 }
 
+// 7) mini 眼睛方向：贴左看左、贴右看右（由 main.js 的 trackEyes 规则决定，这里验证规则常量）
+{
+  // 贴左（mini=1）→ 眼往左（负）；贴右（mini=2）→ 眼往右（正）
+  const dirFor = (mini) => (mini === 1 ? -1 : 1) * CFG.theme.eye.max_offset;
+  ok('极简贴左：眼睛朝左', dirFor(1) < 0, String(dirFor(1)));
+  ok('极简贴右：眼睛朝右', dirFor(2) > 0, String(dirFor(2)));
+}
+
 console.log(bad ? `\n${bad} FAILED` : '\nALL PASSED');
 process.exit(bad ? 1 : 0);

@@ -382,7 +382,8 @@ for the sub-app to quit (2s timeout, then force-kill).
 
 **Toggle**: all pet controls live in the **card's right-click "桌宠" submenu** (**the pet itself opens no right-click menu**):
 module, show/hide, then **mini mode → sleep (do not disturb) → meeting mode** (hide 30 min / 1 hour / 2 hours — hides and
-silences the pet, shows the time remaining while active, restores automatically), followed by bubble
+silences the pet, shows the time remaining while active, restores automatically; ending it early brings the pet back
+**and makes it clickable and draggable again**), followed by bubble
 (brief/detailed/off) and auto-pop alerts. Check states are stored under the `pet` key of `%LOCALAPPDATA%\Splitflap-quote\settings.json`.
 Once minimized to the tray, the tray menu also has "桌宠：显示/隐藏".
 
@@ -442,7 +443,7 @@ the pin on the right.
 (question marks, stars, accessories, the peek wave) is **not clipped**; the hit rectangle is the **character body box**
 (no computer / question mark / stars / bubble — transparent margins are not clickable either).
 
-**Mini / edge snapping**: two ways into mini (menu toggle and drag-to-edge stay **consistent**, both persist to settings):
+**Mini / edge snapping**: two ways into mini (menu toggle and drag-to-edge stay **consistent**, both persist to settings). **In mini the eyes look toward the snapped edge** (left when snapped left, right when snapped right); peeking (the character slides out) or expanding restores mouse tracking, and while asleep / do-not-disturb the pet keeps the mini-sleep pose regardless of mouse movement:
 ① turning on 极简模式 switches the pet to the **crabwalk sprite** (clawd-mini-crabwalk) and it **walks slowly**
 (0.12px/ms, ease-out quad) toward the nearest edge of its own display, then **parabola-jumps fully off-screen in 350ms**
 (40px arc peak) → pauses 300ms → lands at the mini spot, plays the **3.2s mini-enter animation** → mini-idle; ② dragging in
