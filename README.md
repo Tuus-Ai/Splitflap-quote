@@ -347,64 +347,68 @@ python tools/make_readme_assets.py
 
 A small Clawd sits in the corner of the desktop and changes state with the market. **Off by default**; with it off the app behaves exactly as before.
 
-![Eye tracking](docs/pet/eye-follow.gif)
-*Eyes follow the mouse: pupils track the cursor on the idle frame, body and ground shadow shift with it*
+![State changes](docs/pet/states.gif)
+*Market events drive the state: thinking → working → editing → approval → success → error → sleeping (by priority and minimum display time)*
 
-**Architecture (pure Electron pet)**: the pet itself (state machine / window / interaction / coordinates) lives **entirely
-in a standalone Electron sub-app** (`pet-electron/`); the Python main app only **emits market events** (quote refresh /
-threshold / signal / market state → `emit`) **and pushes menu settings** over local IPC (`127.0.0.1`, newline-delimited
-JSON: `{t:'ev',...}` events / `{t:'cfg',...}` settings). **Electron owns**: the state machine (priority / durations /
-sleep / DND), the dual window (render window + input window hitWin = body), dragging (anchored), mini / phase machine,
-eye tracking, bubble, dizzy, position memory, meeting hide/restore and the local HTTP hook. The theme (state→asset map,
-coordinates, bubble colours, accessories) lives in `pet-electron/theme/theme.json`. Windows, coordinates,
-DPI and screen detection are all Electron-native (screen API, DIP everywhere) — no cross-process state/coordinate/hit
-reconciliation. The state machine and animation rules are this project's own independent implementation (MIT).
-The Electron window is `transparent + frame:false + alwaysOnTop + skipTaskbar + focusable:false` — a true **per-pixel
-transparent layered window** (no white box, no black frame, no taskbar / ALT-TAB entry, never steals focus).
-Hit testing uses only the **character body box** (body / limbs / eyes, from `hitBoxes` in the theme config): the working
-state's computer/code window, question marks, stars, the mini peek overflow and the bubble are **not clickable, never show
-the hand cursor, and never start a drag**; only the wide hit box (error / notification) widens it.
-**Dual-window model**: the render window is permanently `setIgnoreMouseEvents(true)` and only displays; a separate input
-window hitWin **= the body bounding box** (transparent + setShape, expanded by the bubble when visible) receives pointer
-events and forwards them through main. **All clamping / snapping / expand target / position memory act on hitWin**; the
-render window only syncs (hitWin position + fixed render offset, never used in calculations). On press the cursor anchor
-(relative to hitWin) is recorded; each frame hitWin = cursor − anchor (absolute lock, 1.5 DIP dead zone, no screenX /
-incremental accumulation); no clamping during the drag — on release the hitWin is clamped to the primary workArea
-symmetrically on all four sides (x [0, wa.w−hit.w], y [0, wa.h−hit.h]). Blank-corner clicks fall through to desktop
-icons / the window behind. Hovering the body shows **cursor:grab**, pressing shows **grabbing**; a physical-button
-watchdog (GetAsyncKeyState, armed only for real button presses) covers a lost pointerup. **Single-screen lock**: edge
-detection / clamping / snapping / position memory all use the primary workArea (all-DIP). Snap line = body at the edge
-±30 DIP; symmetric on all sides, never overflowing. The sub-app is spawned with `CREATE_NO_WINDOW` (no console flash).
-**Dev mode**: the pet needs Electron under `pet-electron/node_modules` (`cd pet-electron && npm install`, the electron
-binary downloads via `ELECTRON_MIRROR=https://npmmirror.com/mirrors/electron/`); without it the pet simply doesn't show
-and the main app keeps running.
+### At a glance
 
-**Process lifecycle** (single-instance applies to the main app only): in Task Manager you should normally see **one main
-app (two same-named processes under onefile: bootstrap + main) + one SplitflapPet.exe (plus its normal Electron child
-processes — renderer / GPU / network)**. If Electron crashes, the main app restarts it (after 3 consecutive crashes it
-gives up — no pet, but the main app keeps running). When the main app exits or crashes, Electron follows via socket EOF
-plus parent-PID polling, leaving no orphan. On startup the main app cleans up orphan Electrons (an orphan = command line
-contains `pet-electron` and its parent is not a live Electron main — never the healthy child processes). On exit it waits
-for the sub-app to quit (2s timeout, then force-kill).
+| Feature | What it does |
+|---|---|
+| State machine | 8 states + priority + minimum display time, driven by market events (see "State machine" below) |
+| Interaction | click / triple-click annoyed / double-click / drag / spin-to-dizzy / hover peek |
+| Mini mode | crabwalk to the edge, mirrored wave on the left, look inward at rest, look along the movement while sliding |
+| Sleep / DND / meeting | idle sleep sequence, DND sleeps immediately and blocks events, meeting hides for 30 min / 1 / 2 h |
+| Bubble | brief / detailed / off, 📌 pin, important alerts auto-pop for 6s |
+| Position memory | `pet.pet_pos`, restored on start and clamped into the primary workArea |
+| Local HTTP hook | `pet.hook_port` + `POST /state` (optional, off by default) |
+| Themes / accessories | `theme.json` + `assets/<theme>/`, swap without code changes, accessory layer reserved |
 
-**Toggle**: all pet controls live in the **card's right-click "桌宠" submenu** (**the pet itself opens no right-click menu**):
-module, show/hide, then **mini mode → sleep (do not disturb) → meeting mode** (hide 30 min / 1 hour / 2 hours — hides and
-silences the pet, shows the time remaining while active, restores automatically; ending it early brings the pet back
-**and makes it clickable and draggable again**), followed by bubble
-(brief/detailed/off) and auto-pop alerts. Check states are stored under the `pet` key of `%LOCALAPPDATA%\Splitflap-quote\settings.json`.
-Once minimized to the tray, the tray menu also has "桌宠：显示/隐藏".
+### Demos
 
-![Pet context menu](docs/pet/context-menu.png)
-*Main card right-click → 桌宠 cascade: module, show, mini mode, sleep (DND), meeting mode, bubble mode, auto alerts*
+| | |
+|---|---|
+| ![Eye tracking](docs/pet/eye-follow.gif)<br>*Eyes follow the mouse: pupils track the cursor, body and shadow shift with it* | ![Bubble](docs/pet/idle-bubble.gif)<br>*Bubble: click to show, 📌 pins it, hides on click again or after 4s* |
+| ![Dragging](docs/pet/drag.gif)<br>*Dragging: squinting `> <` + dangling leg, anchored, no clamping mid-drag* | ![Dizzy](docs/pet/dizzy.gif)<br>*Dizzy: 5 turns in 3s → 5.5s spiral eyes + stars* |
+| ![Mini snap](docs/pet/mini-snap.gif)<br>*Mini mode: crabwalk → parabola jump → mini-enter → parked* | ![Mini peek](docs/pet/mini-wave.gif)<br>*Peek: hover to wave and blink, retract on leave; no wave/peek while asleep* |
+| ![Sleep and DND](docs/pet/sleep-dnd.gif)<br>*Sleep: yawn → doze → collapse → sleep → wake on click; DND sleeps immediately* | ![Pet menu](docs/pet/context-menu.png)<br>*Main card right-click → 桌宠 cascade* |
 
-**Position memory**: the pet position (normal or mini) is written to `pet.pet_pos` in settings (logical px) after a
-drag release, a slide, or on exit, and restored on startup (clamped into the primary workArea so it never ends up off-screen).
+### Architecture
 
-**State machine** (rules in `pet-electron/state.js`; rhythm in `pet/config.py`, overridable via `pet` in `settings.json`):
+**Pure Electron pet**: the pet itself (state machine / window / interaction / coordinates) lives entirely in the standalone Electron sub-app `pet-electron/`.
+
+- **The Python main app** only does two things: **emit market events** (quote refresh / threshold / signal / market state → `emit`) and
+  **push menu settings** (local IPC on `127.0.0.1`, newline-delimited JSON: `{t:'ev',...}` events / `{t:'cfg',...}` settings).
+- **Electron owns everything else**: state machine (priority / durations / sleep / DND), dual window, dragging, mini phase machine,
+  eye tracking, bubble, dizzy, position memory, meeting hide / restore, local HTTP hook. Windows, coordinates, DPI and screen
+  detection are all Electron-native (screen API, DIP everywhere) — no cross-process state / coordinate / hit reconciliation.
+- **Window**: `transparent + frame:false + alwaysOnTop + skipTaskbar + focusable:false` — a true per-pixel transparent layered window
+  (no white box, no black frame, no taskbar / ALT-TAB entry, never steals focus).
+- **Dual window**: the render window is permanently `setIgnoreMouseEvents(true)`; the input window hitWin = **body bounding box**
+  (transparent + setShape, expanded by the current state / bubble) receives pointer events. **All clamping / snapping / expand target /
+  position memory act on hitWin**; the render window only syncs (= hitWin position + fixed render offset). Hit testing uses only the
+  character body (body / limbs / eyes, from the theme `hitBoxes`): the working computer / code window, question marks, stars, dizzy
+  stars, the peek overflow and the bubble are **not clickable, never show the hand cursor, never start a drag**; only the wide hit box
+  (error / notification) widens it. The render region is the whole window, so overflowing animation is not clipped.
+- **Dragging**: on press the anchor (cursor offset relative to hitWin) is recorded; each frame hitWin = cursor − anchor (absolute lock,
+  1.5 DIP dead zone); no clamping during the drag — on release it is clamped to the primary workArea symmetrically on all four sides.
+  Blank-corner clicks fall through to desktop icons / windows behind; hover `cursor:grab`, press `grabbing`; a physical-button watchdog
+  (GetAsyncKeyState, armed only for real button presses) covers a lost pointerup.
+- **Single-screen lock**: edge detection / clamping / snapping / position memory all use the primary workArea; snap line = body at the
+  edge ±30 DIP.
+- **Dev mode**: needs Electron under `pet-electron/node_modules` (`cd pet-electron && npm install`, downloads via
+  `ELECTRON_MIRROR=https://npmmirror.com/mirrors/electron/`); without Electron the pet doesn't show and the main app keeps running.
+- **Process lifecycle**: normally 1 main app (bootstrap + main under onefile) + 1 SplitflapPet.exe (plus its renderer / GPU / network
+  children). If Electron crashes the main app restarts it (gives up after 3 in a row); when the main app exits or crashes Electron
+  follows via socket EOF + parent-PID polling; orphans are cleaned up on startup without killing healthy children; on exit it waits 2s
+  then force-kills. Spawned with `CREATE_NO_WINDOW`.
+
+### State machine
+
+Rules in `pet-electron/state.js`; timings in `pet/config.py`, overridable via `pet` in `settings.json`.
 
 - **Priority** (high → low): `error > approval > success > working > editing > thinking > idle > sleeping`
-- **Minimum display time** (`min_display`, prevents flicker): error 5s, approval 4s, success 3s, working/editing/thinking 1s, idle/sleeping 0.5s — a lower-priority event may only preempt after this has elapsed.
-- **Event mapping**:
+- **Minimum display time** (prevents flicker): error 5s, approval 4s, success 3s, working / editing / thinking 1s, idle / sleeping 0.5s —
+  a lower-priority event may only preempt after this has elapsed.
 
 | Market event | Pet state |
 |---|---|
@@ -415,14 +419,7 @@ drag release, a slide, or on exit, and restored on startup (clamped into the pri
 | Down more than 5% / quote fetch failed (`quote.threshold` error / `quote.error`) | error |
 | Up more than 3% (`quote.threshold` success) | success |
 | `market.state` LIVE / `user.edit` | editing |
-| `market.state` CLOSED; or idle 60s → yawn 3s → drowsy 20s → collapse 1.5s | sleeping |
-
-![Sleep and DND](docs/pet/sleep-dnd.gif)
-*Sleep sequence: idle → yawn → doze → collapse → sleeping → wake on click; DND sleeps immediately and wakes on DND off*
-
-- **Sleep sequence (idle → yawn → doze → collapse → sleep)**: idle 60s → yawn 3s → drowsy 20s → collapse 1.5s → sleeping; waking (click / press-to-drag / a non-DND event) plays wake 1.5s.
-- **Asleep ignores mouse activity**: while sleeping (and during yawn / drowsy / collapse) mouse movement and hover **never wake or interrupt it**, and the eyes stop following; **only a click / press (drag start) or a non-DND event** wakes it, playing wake 1.5s — dragging and eye tracking resume after that.
-- **Market close = sleeping**: `market.state` CLOSED goes straight to sleeping (no yawn sequence), so when parked in mini after the close it shows mini-sleep — **no wave, no hover peek** (peek does not trigger); a click wakes it. **DND (do not disturb)**: skips yawn/dozing, goes straight to sleeping (mini uses mini-enter-sleep and rests at mini-sleep) and **blocks events**; turning DND off plays wake 1.5s.
+| `market.state` CLOSED; or the idle sequence | sleeping |
 
 ```
 State diagram (simplified):
@@ -433,97 +430,119 @@ State diagram (simplified):
   sleeping ──(click/drag/event → wake 1.5s)──→ idle
   dnd on ──→ sleeping (skips dozing; blocks events); dnd off ──→ wake 1.5s ──→ idle
 ```
-- **Idle animations**: the base idle frame sits for 10s, then a random idle animation plays (look 6.5s / bubble 13.5s / reading 14s) and it returns to the base frame — only the picture changes; the bubble frame is mirrored when the pet sits on the right half of the screen.
-- **While the mouse moves**: the eyes keep tracking and **no automatic expression changes happen** (random idle / eggs / dozing don't start; a playing random idle is interrupted back to follow); they resume 1.2s after the mouse stops (except while asleep / dozing: no tracking, no wake).
 
-![State changes](docs/pet/states.gif)
-*Market events drive the state: thinking → working → editing → approval → success → error → sleeping (by priority and minimum display time)*
+- **Sleep sequence (idle → yawn → doze → collapse → sleep)**: idle 60s → yawn 3s → drowsy 20s → collapse 1.5s → sleeping; waking
+  (click / press-to-drag / a non-DND event) plays wake 1.5s.
+- **Asleep ignores mouse activity**: while sleeping (and during yawn / drowsy / collapse) mouse movement and hover **never wake or
+  interrupt it**, and the eyes stop following; **only a click / press (drag start) or a non-DND event** wakes it — dragging and eye
+  tracking resume after that.
+- **Market close = sleeping**: `market.state` CLOSED goes straight to sleeping (no yawn sequence), so when parked in mini after the
+  close it shows mini-sleep — **no wave, no hover peek**; a click wakes it.
+- **DND (do not disturb)**: skips yawn / dozing, goes straight to sleeping (mini uses mini-enter-sleep and rests at mini-sleep) and
+  **blocks events**; turning DND off plays wake 1.5s.
+- **Idle animations**: the base idle frame sits for 10s, then a random idle animation plays (look 6.5s / bubble 13.5s / reading 14s) and
+  it returns to the base frame — only the picture changes; alerts interrupt at any time. The bubble frame is mirrored when the pet sits
+  on the right half of the screen.
+- **While the mouse moves**: the eyes keep tracking and **no automatic expression changes happen** (random idle / eggs / dozing don't
+  start; a playing random idle is interrupted back to follow); they resume 1.2s after the mouse stops (except while asleep / dozing).
+  Dizzy, clicks / double-click, bubble and mini unlock take priority over tracking.
 
-**Interaction**: a single click plays click-left / click-right (depending on which half you hit) and toggles the bubble;
-three clicks within 1.5s make it annoyed; a double click plays `double` (question mark); dragging switches to
-`react-drag` (squinting `> <` with a dangling leg) — **when the cursor stops for 1.2s the frame falls back to idle** and
-snaps back to the drag frame the moment the cursor moves again. Circling the mouse 5 full turns within 3 seconds makes it
-dizzy for 5.5s (slow turns, restarting after a pause and back-and-forth wiggling do not count; the logical state is
-unchanged, with a 7s cooldown). The eyes follow the mouse (offsets are in SVG user units, max 3, with the body and
-ground shadow following at 0.33 / 0.3); breathing and blinking come from the SVG's own animation. Hovering shows the grab
-cursor, pressing shows grabbing; while asleep a click wakes it (with the wake animation) and shows the "已收盘，睡觉" bubble.
+### Interaction and bubble
 
-![Dragging](docs/pet/drag.gif)
-*Dragging: squinting `> <` with a dangling leg; the window locks to the cursor, no clamping mid-drag, clamped to the primary workArea on release*
+- **Click** plays click-left / click-right and toggles the bubble; three clicks within 1.5s make it annoyed; **double-click** plays
+  `double` (question mark).
+- **Drag** switches to react-drag (squinting `> <` + dangling leg); the cursor stopping for 1.2s falls back to the idle frame and
+  snaps back the moment it moves again.
+- **Dizzy**: five full turns of the mouse within 3 seconds (slow turns, restarting after a pause, back-and-forth wiggling do not count)
+  make it dizzy for 5.5s (logical state unchanged, 7s cooldown).
+- **Eyes** follow the mouse (max offset 3, body / ground shadow at 0.33 / 0.3); blinking and breathing come from the SVG's own
+  animation. While asleep a click wakes it (wake animation) and shows the "已收盘，睡觉" bubble.
+- **Bubble**: hidden by default — state changes only update the text. Click the pet to show it; click again, click outside the bubble
+  and the pet, or 4s without interaction to hide. The 📌 at the right pins it (no auto-hide, content still updates), click again to
+  unpin. Important alerts (approval / error / threshold / trend signal) pop once for 6s; turn off in the right-click menu (or via DND /
+  meeting). **Fixed width** (brief 248px one line, detailed 320px two lines), long text truncated with …; shown below the pet, white
+  background dark text, 6px corners + faint outline + small tail, clearance on the right for the pin.
 
-![Dizzy](docs/pet/dizzy.gif)
-*Five full turns within 3 seconds → dizzy for 5.5s (spiral eyes and stars); the logical state is unchanged*
+### Toggle and position memory
 
-**Bubble**: hidden by default — state changes only update the text. Click the pet to show the current bubble; clicking
-again, clicking outside the bubble and the pet, or 4 seconds without interaction hides it. The pin 📌 at the right end
-of the bubble pins it (no auto-hide; the content still updates on state changes); click again to unpin. Important alerts
-(approval / error / threshold / trend signal) pop once and stay for 6 seconds; this can be turned off in the right-click
-"桌宠" submenu (or via DND / meeting mode). The bubble has a **fixed width** (brief 248px on one line, detailed 320px on
-two lines): long text is truncated with … instead of squeezing into a thin strip. **It appears below the pet with a white
-background and dark text**, 6px corners, a very faint thin outline, a small tail pointing up at the pet, and clearance for
-the pin on the right.
+- **Toggle**: everything lives in the **main card right-click 桌宠 cascade** (**the pet itself opens no right-click menu**): module,
+  show, **mini mode → sleep (DND) → meeting mode** (hide 30 min / 1 h / 2 h, hides and silences, shows time left, restores automatically;
+  ending early brings it back **and clickable and draggable again**), bubble (brief / detailed / off), auto alerts. Check states go to the
+  `pet` key of `%LOCALAPPDATA%\Splitflap-quote\settings.json`. Once minimized to the tray, the tray menu also has "桌宠：显示/隐藏".
+- **Position memory**: the window position (normal / mini) is written to `pet.pet_pos` (logical px) on drag release, slide end and exit,
+  restored on startup and clamped into the primary workArea.
 
-![Bubble](docs/pet/idle-bubble.gif)
-*Click the pet to show the current bubble (📌 pins it); click again or 4 seconds of inactivity hides it*
+### Mini / edge snapping
 
-**Rendering vs. hit-testing are separate**: the render region is the whole transparent window, so overflowing animation
-(question marks, stars, accessories, the peek wave) is **not clipped**; the hit rectangle is the **character body box**
-(no computer / question mark / stars / bubble — transparent margins are not clickable either).
+Two ways into mini (menu toggle and drag-to-edge stay **consistent**, both persist to settings):
 
-**Mini / edge snapping**: two ways into mini (menu toggle and drag-to-edge stay **consistent**, both persist to settings). **Snapped side**: on the right the artwork is used as-is (the waving hand is the left one, pointing inward); **on the left everything is mirrored** (the waving hand becomes the right one, pointing inward, with the body and animation direction flipped).
-**Eye direction in mini**: while parked at an edge the eyes **look inward** (right when snapped left, left when snapped right); **while sliding they follow the movement direction** (left while sliding left, right while sliding right); peeking (the character slides out) or expanding restores full mouse tracking, and while asleep / do-not-disturb the pet keeps the mini-sleep pose regardless of mouse movement:
-① turning on 极简模式 switches the pet to the **crabwalk sprite** (clawd-mini-crabwalk) and it **walks slowly**
-(0.12px/ms, ease-out quad) toward the nearest edge of its own display, then **parabola-jumps fully off-screen in 350ms**
-(40px arc peak) → pauses 300ms → lands at the mini spot, plays the **3.2s mini-enter animation** → mini-idle; ② dragging in
-normal mode may push the window **25% off-screen**, and releasing within ±30px of the 25%-out line (**never while the button
-is held; dragging back inside never snaps**) → a **100ms slide** to the mini spot + the 3.2s mini-enter; ③ clicking the
-snapped pet → a **350ms parabola jump** (40px arc) back to its pre-mini position (clamped on-screen, pushed 100px clear of
-the snap zone). It then sits cropped **at the same size** (`offset_ratio 0.486`, no scaling, no bubble). **Mini state slots**:
-mini-idle (default; the SVG carries breathing / blinking / arm swing), mini-enter / mini-enter-sleep (entry; DND uses
-enter-sleep and rests at mini-sleep), mini-working (busy), mini-alert / mini-happy / mini-sleep, mini-peek (hover peek).
-Moving the mouse near the snapped position makes the pet **peek out** with a wave + blink; without a click it retracts — **while asleep (market closed / DND) it stays at mini-sleep with no wave and no hover peek**.
-**In the snapped state only a left-click works**: it cannot be dragged and has no right-click; clicking it unlocks mini
-and **hops out in one quick jump** (0.3s) to the position it had before mini — **the landing spot is force-clamped inside
-the screen with a margin**.
+1. **Turning on 极简模式**: switches to the crabwalk sprite, walks slowly (0.12px/ms, ease-out quad) toward the nearest edge → **350ms
+   parabola jump fully off-screen** from the 25%-out point (40px arc peak) → 300ms pause → lands at the mini spot → **mini-enter 3.2s**
+   → mini-idle.
+2. **Drag-to-edge**: dragging in normal mode may push the window 25% off-screen; releasing within ±30px of the 25%-out line (**never
+   while the button is held**, dragging back inside never snaps) → **100ms slide** to the mini spot + mini-enter 3.2s.
+3. **Clicking the snapped pet**: **350ms parabola jump** (40px arc) back to its pre-mini position (clamped on-screen, pushed 100px clear
+   of the snap zone). The snapped state **only responds to left-click**: no drag, no right-click.
 
-![Mini snap](docs/pet/mini-snap.gif)
-*Turning on mini mode: crabwalk to the nearest edge → parabola jump off-screen → mini-enter → parked mini-idle*
+- **Snapped side**: on the right the artwork is used as-is (the waving hand is the left one, pointing inward); **on the left everything
+  is mirrored** (the waving hand becomes the right one, pointing inward, body and animation direction flipped).
+- **Eye direction**: at rest **inward** (right when snapped left, left when snapped right); **while sliding, along the movement
+  direction** (left while sliding left, right while sliding right); peeking or expanding restores full mouse tracking; asleep / DND
+  keeps mini-sleep.
+- **Mini state slots**: mini-idle (default; SVG carries breathing / blinking / arm swing), mini-enter / mini-enter-sleep (entry; DND
+  uses enter-sleep), mini-working, mini-alert / mini-happy / mini-sleep, mini-peek (hover peek). Cropped at the same size
+  (`offsetRatio 0.486`, no scaling, no bubble).
+- **Peek**: moving the mouse to the snapped spot makes it peek out with a wave + blink, retracting without a click; **while asleep
+  (market closed / DND) it stays at mini-sleep with no wave and no hover peek**.
 
-![Mini peek](docs/pet/mini-wave.gif)
-*Hovering the parked pet: peek out with a wave and blink, retract when the cursor leaves (no wave / peek while asleep or DND)*
+### Events and local HTTP hook
 
-**Events**: quote refreshes, threshold crossings, trend-signal flips and market-state changes emit internal events that the pet subscribes to:
+Quote refreshes, threshold crossings, trend-signal flips and market-state changes emit internal events that the pet subscribes to:
 
 ```json
 { "type": "quote.threshold", "message": "⚠️ 贵州茅台 -5.50%", "symbol": "sh600519", "ts": 1766620800.0,
   "level": "error", "data": { "icon": "🚨", "name": "贵州茅台", "price": "1410.00", "pct": "-5.50%" } }
 ```
 
-`type`: `quote.refresh.start` / `quote.refresh.ok` / `quote.error` / `quote.threshold` / `signal.flip` / `market.state` / `user.edit`. `level` (optional): `info` / `warn` / `error` / `success`; `data` (optional): fields used by the bubble templates. Thresholds and signals are de-bounced: one event per level, re-armed only after the value falls back and crosses again.
+`type`: `quote.refresh.start` / `quote.refresh.ok` / `quote.error` / `quote.threshold` / `signal.flip` / `market.state` / `user.edit`.
+`level` (optional): `info` / `warn` / `error` / `success`; `data` (optional): fields used by the bubble templates. Thresholds and
+signals are de-bounced: one event per level, re-armed only after the value falls back and crosses again.
 
-**Local HTTP event endpoint (optional, off by default)**: set `pet.hook_port` in `settings.json` to a port (>0) and the
-Electron pet starts a minimal HTTP endpoint on `127.0.0.1:<hook_port>`; `POST /state` one JSON event like the above to
-drive the pet (64KB body limit, unparsable payloads get 400). There is no UI and **no authentication** — binding to
-`127.0.0.1` is the only protection, so any process on the same machine can drive the pet; leave the port unset (0) to keep it off.
+**Local HTTP event endpoint (optional, off by default)**: set `pet.hook_port` > 0 in `settings.json` and Electron starts a minimal HTTP
+endpoint on `127.0.0.1:<hook_port>`; `POST /state` one JSON event like the above to drive the pet (64KB body limit, 400 on bad JSON).
+No UI and **no authentication** — binding to `127.0.0.1` is the only protection; leave it unset (0) to keep it off.
 
 ```bash
 curl -X POST 127.0.0.1:23333/state -d '{"type":"quote.threshold","message":"⚠️ 茅台跌破 1500","symbol":"sh600519","level":"warn"}'
 ```
 
-**Themes and extensions (swapping themes / accessories)**: the theme is **data-driven** — the state→asset map, mini slots, eye coordinates, hit boxes, bubble colours, priority, minimum display times and the accessory layer all live in `pet-electron/theme/theme.json`, with assets under `pet-electron/assets/<theme>/` (`*.svg` + `mini/*.svg` + `accessories/`). **Swapping a theme = swapping the asset folder + theme.json, no code changes**:
+### Themes and extensions (swapping themes / accessories)
 
-- Built-in theme: `pet-electron/theme/theme.json` + `pet-electron/assets/clawd/` (packaged: `resources/theme/` and `resources/assets/clawd/`).
-- External theme: create a folder with `theme.json` and `assets/<name>/`, set `pet.theme_dir` in `%LOCALAPPDATA%\Splitflap-quote\settings.json` to that folder, restart the pet (takes effect on next start).
+The theme is **data-driven** — the state→asset map, mini slots, eye coordinates / mirroring, hit boxes, bubble colours, priority,
+minimum display times and the accessory layer all live in `pet-electron/theme/theme.json`, with assets under
+`pet-electron/assets/<theme>/` (`*.svg` + `mini/*.svg` + `accessories/`). **Swapping a theme = swapping the asset folder + theme.json,
+no code changes**:
+
+- **Built-in theme**: `pet-electron/theme/theme.json` + `pet-electron/assets/clawd/` (packaged: `resources/theme/` and `resources/assets/clawd/`).
+- **External theme**: create a folder with `theme.json` and `assets/<name>/`, set `pet.theme_dir` in
+  `%LOCALAPPDATA%\Splitflap-quote\settings.json` to that folder, restart the pet (takes effect on next start; `pet.theme_id` stores the id).
 - **State → animation table** (a theme only replaces assets and mappings; state-machine logic is untouched):
-  - `states.<state>.file` (state frames: idle / thinking / working / editing / approval / error / success / sleeping / drowsy / dizzy / drag / yawn / collapse / wake) + `minDisplaySec`
-  - `priority` (high → low: error 7 > approval 6 > success 5 > working 4 > editing 3 > thinking 2 > idle 1 > sleeping 0)
-  - `mini.states` (mini slots: idle / enter / enter_sleep / crabwalk / peek / working / alert / happy / sleeping) + `mini.offsetRatio`
-  - `idleAnimations` (`file` / `sec` / `mirrorOnRight`); `reactions` (`click_left` / `click_right` / `annoyed` / `double`: `files` + `sec`); `workingTiers` (`min` + `file`)
+  - `states.<state>.file` (idle / thinking / working / editing / approval / error / success / sleeping / drowsy / dizzy / drag / yawn /
+    collapse / wake) + `minDisplaySec`
+  - `priority` (error 7 > approval 6 > success 5 > working 4 > editing 3 > thinking 2 > idle 1 > sleeping 0)
+  - `mini.states` (idle / enter / enter_sleep / crabwalk / peek / working / alert / happy / sleeping) + `mini.offsetRatio`
+  - `idleAnimations` (`file` / `sec` / `mirrorOnRight`); `reactions` (`click_left` / `click_right` / `annoyed` / `double`: `files` + `sec`);
+    `workingTiers` (`min` + `file`)
   - `eye` (`ratioX` / `ratioY` / `maxOffset` / `bodyScale` / `shadowShift` / `followStates`)
   - `hitBoxes` (`default` / `sleeping` / `wide` / `perFile` / `wideFiles` / `sleepingFiles`, SVG user units)
   - `bubble` (`bg` / `fg` / `stroke` / `radius` / `padding` / `fontSize` / `lineHeight` / `width` / `maxLines` / `pin`)
-- **Accessory layer (reserved extension point, empty in v1)**: the `accessories` array in `theme.json`; the renderer already has an `#accessories` mount point. Each item: `{ "id": "cowboy-hat", "file": "accessories/hat.svg", "slot": "head", "x": 0, "y": 0, "scale": 1, "z": 5, "when": { "always": true } | { "states": ["idle","success"] } | { "random": { "chance": 0.1 } } }`. `file` points at an SVG under `assets/<theme>/accessories/`; `slot` is `body` or `head` (head scales from its bottom edge).
-- The bundled Clawd assets are the unmodified SVGs: breathing, blinking, arm movement and the per-state vignettes all come from the `<style>` embedded in each SVG; the pet only swaps frames, translates `#eyes-js` / `#body-js` / `#shadow-js` and measures the hit rectangle. See `pet-electron/assets/clawd/ASSETS-NOTICE.md`.
+- **Accessory layer (reserved extension point, empty in v1)**: the `accessories` array in `theme.json`; the renderer already has an
+  `#accessories` mount point. Each item: `{ "id": "cowboy-hat", "file": "accessories/hat.svg", "slot": "head", "x": 0, "y": 0,
+  "scale": 1, "z": 5, "when": { "always": true } | { "states": ["idle","success"] } | { "random": { "chance": 0.1 } } }`.
+  `file` points at an SVG under `assets/<theme>/accessories/`; `slot` is `body` or `head` (head scales from its bottom edge).
+- The bundled Clawd assets are the unmodified SVGs: breathing, blinking, arm movement and the per-state vignettes come from the
+  `<style>` embedded in each SVG; the pet only swaps frames, translates `#eyes-js` / `#body-js` / `#shadow-js` and measures the hit
+  rectangle. See `pet-electron/assets/clawd/ASSETS-NOTICE.md`.
 
 ---
 
@@ -537,6 +556,7 @@ curl -X POST 127.0.0.1:23333/state -d '{"type":"quote.threshold","message":"⚠�
 - **The watchlist** lives at `%LOCALAPPDATA%\Splitflap-quote\watchlist.json` (a fixed user directory, so it survives updates, moving the exe and cleaning the Downloads folder; older locations next to the exe or under `StockQuoteWidget` migrate automatically), up to 20 symbols; edit the file and use the right-click menu item "Reload watchlist".
 - **The trend signal** is an indicator demo based on price movement and ALMA smoothing, not investment advice.
 - **Multi-market status** uses weekdays plus an automatically fetched holiday table (A-share / HK fetched per year and cached, US computed locally from the NYSE rules, with US daylight saving time handled); full-day closures are supported, **early closes, ad-hoc closures and exchange announcements are not**.
+- **Desktop pet (optional module)**: primary screen only (edge detection / clamping / snapping / position memory use the primary workArea); theme changes / external themes take effect after a pet restart; bubble width / lines are CSS-controlled (`bubble.width` / `maxLines` in `theme.json` not wired yet); the local HTTP hook has no authentication; the packaged build is smoke-tested only (windows appear, 0 leftover processes, settings restored) while the dev e2e covers 32 state-machine and interaction checks.
 
 ---
 
