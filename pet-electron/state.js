@@ -93,7 +93,7 @@ class PetState {
   }
 
   feed(ev, t) {
-    if (this.cfg.dnd) return;              // DND（免打扰）：屏蔽事件
+    if (this.cfg.dnd || this.cfg.meeting) return;   // DND（免打扰）/ 会议：屏蔽事件
     const rule = this.cfg.map[ev.type];
     if (!rule) return;
     let st = rule.state;
@@ -297,7 +297,9 @@ class PetState {
     d.symbol = d.symbol || ev.symbol || '';
     d.time = d.time || new Date((ev.ts || t) * 1000).toTimeString().slice(0, 8);
     try {
-      return tpl.replace(/\{(\w+)\}/g, (m, k) => (k in d ? d[k] : m));
+      const out = tpl.replace(/\{(\w+)\}/g, (m, k) => (k in d ? d[k] : m));
+      // HTTP 钩子事件常只带 message（没有 data）：模板占位符没填上就退回 message
+      return /\{\w+\}/.test(out) && ev.message ? ev.message : out;
     } catch (e) { return ev.message || ''; }
   }
 }

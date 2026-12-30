@@ -366,10 +366,10 @@ python tools/make_readme_assets.py
 
 | | |
 |---|---|
-| ![眼睛跟随](docs/pet/eye-follow.gif)<br>*眼睛跟随：瞳孔随光标转，身体和地面阴影跟着挪* | ![气泡](docs/pet/idle-bubble.gif)<br>*气泡：单击显示，📌 钉住，再点或 4 秒无操作收起* |
-| ![拖拽](docs/pet/drag.gif)<br>*拖拽：挤眼 `> <` + 晃腿，绝对锁光标、拖拽中不钳制* | ![转圈眩晕](docs/pet/dizzy.gif)<br>*转圈眩晕：3 秒内 5 圈 → 5.5 秒螺旋眼 + 金星* |
+| ![眼睛跟随](docs/pet/eye-follow.gif)<br>*眼睛跟随鼠标 + 眨眼；停手后播空闲随机动画* | ![气泡](docs/pet/idle-bubble.gif)<br>*气泡：单击显示 → 📌 钉住（不收起）→ 取消钉住 → 自动收起* |
+| ![拖拽](docs/pet/drag.gif)<br>*拖拽：挤眼 `> <` + 晃腿，松手回到 idle* | ![转圈眩晕](docs/pet/dizzy.gif)<br>*转圈眩晕：3 秒内 5 圈 → 5.5 秒螺旋眼 + 金星* |
 | ![极简吸附](docs/pet/mini-snap.gif)<br>*极简：蟹步 → 抛物线跳出 → mini-enter → 贴边* | ![极简探头](docs/pet/mini-wave.gif)<br>*探头：悬停招手眨眼，移开缩回；睡着不招手不探头* |
-| ![睡眠与免打扰](docs/pet/sleep-dnd.gif)<br>*睡眠序列：打哈欠 → 打盹 → 倒下 → 睡 → 点击醒；DND 直接睡* | ![桌宠菜单](docs/pet/context-menu.png)<br>*主卡片右键「桌宠」级联菜单* |
+| ![睡眠与免打扰](docs/pet/sleep-dnd.gif)<br>*idle → 打哈欠 → 打盹 → 倒下 → 睡 → 点击醒；DND 直接睡 / 关闭播 wake* | ![桌宠菜单](docs/pet/context-menu.png)<br>*主卡片右键「桌宠」级联菜单* |
 
 ### 架构
 
@@ -492,6 +492,13 @@ python tools/make_readme_assets.py
 **本地 HTTP 事件入口（可选，默认关）**：`settings.json` 的 `pet.hook_port` > 0 时，Electron 在 `127.0.0.1:<hook_port>`
 起极简 HTTP 端点，`POST /state` 一条上面那种事件 JSON 驱动桌宠（body 上限 64KB，解析失败 400）。无 UI、**无鉴权**——
 只靠 `127.0.0.1` 兜底，同机任何进程都能发事件；不需要就留空（默认 0）。
+
+钩子事件和内部行情事件**走同一条状态机路径**：切换对应状态动画（thinking / working / editing / approval / success /
+error / sleeping）、更新气泡并按规则自动弹（approval / error / success / 阈值 / 信号）；同样受优先级、最短显示时长约束，
+DND 与会议模式期间屏蔽，睡着时非 DND 事件会唤醒。没有 `data` 字段时气泡退回 `message` 文本。
+
+![HTTP 钩子驱动](docs/pet/hook-states.gif)
+*`curl POST /state` 驱动：threshold warn → approval + 气泡，threshold error → error + 气泡，market.state CLOSED → sleeping + 气泡*
 
 ```bash
 curl -X POST 127.0.0.1:23333/state -d '{"type":"quote.threshold","message":"⚠️ 茅台跌破 1500","symbol":"sh600519","level":"warn"}'

@@ -367,10 +367,10 @@ A small Clawd sits in the corner of the desktop and changes state with the marke
 
 | | |
 |---|---|
-| ![Eye tracking](docs/pet/eye-follow.gif)<br>*Eyes follow the mouse: pupils track the cursor, body and shadow shift with it* | ![Bubble](docs/pet/idle-bubble.gif)<br>*Bubble: click to show, 📌 pins it, hides on click again or after 4s* |
-| ![Dragging](docs/pet/drag.gif)<br>*Dragging: squinting `> <` + dangling leg, anchored, no clamping mid-drag* | ![Dizzy](docs/pet/dizzy.gif)<br>*Dizzy: 5 turns in 3s → 5.5s spiral eyes + stars* |
+| ![Eye tracking](docs/pet/eye-follow.gif)<br>*Eyes follow the mouse + blink; idle random animation after the cursor rests* | ![Bubble](docs/pet/idle-bubble.gif)<br>*Bubble: click to show → 📌 pin (stays) → unpin → auto-hide* |
+| ![Dragging](docs/pet/drag.gif)<br>*Dragging: squinting `> <` + dangling leg, back to idle on release* | ![Dizzy](docs/pet/dizzy.gif)<br>*Dizzy: 5 turns in 3s → 5.5s spiral eyes + stars* |
 | ![Mini snap](docs/pet/mini-snap.gif)<br>*Mini mode: crabwalk → parabola jump → mini-enter → parked* | ![Mini peek](docs/pet/mini-wave.gif)<br>*Peek: hover to wave and blink, retract on leave; no wave/peek while asleep* |
-| ![Sleep and DND](docs/pet/sleep-dnd.gif)<br>*Sleep: yawn → doze → collapse → sleep → wake on click; DND sleeps immediately* | ![Pet menu](docs/pet/context-menu.png)<br>*Main card right-click → 桌宠 cascade* |
+| ![Sleep and DND](docs/pet/sleep-dnd.gif)<br>*idle → yawn → doze → collapse → sleep → wake on click; DND sleeps immediately / wakes on DND off* | ![Pet menu](docs/pet/context-menu.png)<br>*Main card right-click → 桌宠 cascade* |
 
 ### Architecture
 
@@ -511,6 +511,14 @@ signals are de-bounced: one event per level, re-armed only after the value falls
 **Local HTTP event endpoint (optional, off by default)**: set `pet.hook_port` > 0 in `settings.json` and Electron starts a minimal HTTP
 endpoint on `127.0.0.1:<hook_port>`; `POST /state` one JSON event like the above to drive the pet (64KB body limit, 400 on bad JSON).
 No UI and **no authentication** — binding to `127.0.0.1` is the only protection; leave it unset (0) to keep it off.
+
+Hook events take the **same state-machine path** as the internal market events: they switch the state animation (thinking /
+working / editing / approval / success / error / sleeping), update the bubble and auto-pop it by the same rules (approval /
+error / success / threshold / signal), honour priority and minimum display time, are blocked during DND and meeting mode, and
+wake the pet from sleep on a non-DND event. Without `data` fields the bubble falls back to the `message` text.
+
+![HTTP hook](docs/pet/hook-states.gif)
+*`curl POST /state` driving the pet: threshold warn → approval + bubble, threshold error → error + bubble, market.state CLOSED → sleeping + bubble*
 
 ```bash
 curl -X POST 127.0.0.1:23333/state -d '{"type":"quote.threshold","message":"⚠️ 茅台跌破 1500","symbol":"sh600519","level":"warn"}'

@@ -408,6 +408,9 @@ function handleMsg(m) {
     else if (m.c === 'drag-left') testDrag(-1);
     else if (m.c === 'move') { setHitPos(m.x, m.y); }
     else if (m.c === 'click') testClick(false);
+    else if (m.c === 'tap') testClick(false, m.x, m.y);
+    else if (m.c === 'drag-on') { pet.dragging = true; lastMoveT = Date.now() / 1000; }
+    else if (m.c === 'drag-off') { pet.dragging = false; }
     else if (m.c === 'double') testClick(true);
     else if (m.c === 'spin') pet.spin(Date.now() / 1000);
     else if (m.c === 'shot') {                       // 文档截图（PET_SHOT_DIR 存在才生效）
@@ -415,6 +418,23 @@ function handleMsg(m) {
       if (!dir) return;
       const p = path.join(dir, 'f' + String(shotN++).padStart(5, '0') + '.png');
       win.webContents.capturePage().then((img) => fs.writeFileSync(p, img.toPNG())).catch(() => {});
+    }
+    else if (m.c === 'shot2') {                      // 高清文档截图：CDP 按 m.x 倍矢量重渲染（透明背景）
+      const dir = process.env.PET_SHOT_DIR;
+      if (!dir) return;
+      const p = path.join(dir, 'f' + String(shotN++).padStart(5, '0') + '.png');
+      (async () => {
+        try {
+          const wc = win.webContents;
+          if (!wc.debugger.isAttached()) wc.debugger.attach('1.3');
+          await wc.debugger.sendCommand('Emulation.setDefaultBackgroundColorOverride', { color: { r: 0, g: 0, b: 0, a: 0 } });
+          const b = win.getBounds();
+          const r = await wc.debugger.sendCommand('Page.captureScreenshot', {
+            format: 'png', clip: { x: 0, y: 0, width: b.width, height: b.height, scale: m.x || 3 },
+          });
+          fs.writeFileSync(p, Buffer.from(r.data, 'base64'));
+        } catch (e) { console.log('shot2 err', e && e.message); }
+      })();
     }
     else if (m.c === 'status') send({ t: 'status', pos: win.getPosition(),
                                        hit: hitWin ? hitWin.getPosition() : null,
@@ -424,7 +444,7 @@ function handleMsg(m) {
                                        rect: hitRectClient,
                                        art: artNow, mini, phase: miniPhase,
                                        state: pet.state, bubble: pet.bubble,
-                                       bubble_visible: pet.bubble_visible,
+                                       bubble_visible: pet.bubble_visible, pinned: pet.pinned,
                                        dragging: pet.dragging, pupil,
                                        dizzy: Date.now() / 1000 < pet.dizzy_until });
     else if (m.c === 'topology') {
@@ -774,10 +794,11 @@ setInterval(() => {
 }, 20);
 
 // ---- 测试自检 ----
-function testClick(doubleClick) {
+function testClick(doubleClick, tx, ty) {
   if (!hitWin) return;
   const b = hitWin.getBounds();
-  const cx = Math.round(b.width / 2), cy = Math.round(b.height / 2);
+  const cx = tx != null ? Math.round(tx) : Math.round(b.width / 2);
+  const cy = ty != null ? Math.round(ty) : Math.round(b.height / 2);
   const down = () => hitWin.webContents.sendInputEvent({ type: 'mouseDown', x: cx, y: cy, button: 'left', clickCount: 1 });
   const up = () => hitWin.webContents.sendInputEvent({ type: 'mouseUp', x: cx, y: cy, button: 'left', clickCount: 1 });
   down();
