@@ -411,7 +411,9 @@ drag release, a slide, or on exit, and restored on startup (clamped into the pri
 | `market.state` LIVE / `user.edit` | editing |
 | `market.state` CLOSED; or idle 60s → yawn 3s → drowsy 20s → collapse 1.5s | sleeping |
 
-- **Sleep sequence**: idle 60s → yawn 3s → drowsy 20s → collapse 1.5s → sleeping; waking (click / drag / an event) plays wake 1.5s. **DND (do not disturb)**: skips dozing, goes straight to sleeping and **blocks events**; turning DND off plays wake.
+- **Sleep sequence (idle → yawn → doze → collapse → sleep)**: idle 60s → yawn 3s → drowsy 20s → collapse 1.5s → sleeping; waking (click / press-to-drag / a non-DND event) plays wake 1.5s.
+- **Asleep ignores mouse activity**: while sleeping (and during yawn / drowsy / collapse) mouse movement and hover **never wake or interrupt it**, and the eyes stop following; **only a click / press (drag start) or a non-DND event** wakes it, playing wake 1.5s — dragging and eye tracking resume after that.
+- **Market close = sleeping**: `market.state` CLOSED goes straight to sleeping (no yawn sequence), so when parked in mini after the close it shows mini-sleep — **no wave, no hover peek** (peek does not trigger); a click wakes it. **DND (do not disturb)**: skips yawn/dozing, goes straight to sleeping (mini uses mini-enter-sleep and rests at mini-sleep) and **blocks events**; turning DND off plays wake 1.5s.
 
 ```
 State diagram (simplified):
@@ -423,7 +425,7 @@ State diagram (simplified):
   dnd on ──→ sleeping (skips dozing; blocks events); dnd off ──→ wake 1.5s ──→ idle
 ```
 - **Idle animations**: the base idle frame sits for 10s, then a random idle animation plays (look 6.5s / bubble 13.5s / reading 14s) and it returns to the base frame — only the picture changes; the bubble frame is mirrored when the pet sits on the right half of the screen.
-- **While the mouse moves**: the eyes keep tracking and **no automatic expression changes happen** (random idle / eggs / dozing don't start; a playing random idle is interrupted back to follow); they resume 1.2s after the mouse stops.
+- **While the mouse moves**: the eyes keep tracking and **no automatic expression changes happen** (random idle / eggs / dozing don't start; a playing random idle is interrupted back to follow); they resume 1.2s after the mouse stops (except while asleep / dozing: no tracking, no wake).
 
 **Interaction**: a single click plays click-left / click-right (depending on which half you hit) and toggles the bubble;
 three clicks within 1.5s make it annoyed; a double click plays `double` (question mark); dragging switches to
@@ -448,7 +450,7 @@ the pin on the right.
 (no computer / question mark / stars / bubble — transparent margins are not clickable either).
 
 **Mini / edge snapping**: two ways into mini (menu toggle and drag-to-edge stay **consistent**, both persist to settings). **Snapped side**: on the right the artwork is used as-is (the waving hand is the left one, pointing inward); **on the left everything is mirrored** (the waving hand becomes the right one, pointing inward, with the body and animation direction flipped).
-**Eye direction in mini**: while parked at an edge the eyes **look inward** (left when snapped left, right when snapped right); **while sliding they follow the movement direction** (left while sliding left, right while sliding right); peeking (the character slides out) or expanding restores full mouse tracking, and while asleep / do-not-disturb the pet keeps the mini-sleep pose regardless of mouse movement:
+**Eye direction in mini**: while parked at an edge the eyes **look inward** (right when snapped left, left when snapped right); **while sliding they follow the movement direction** (left while sliding left, right while sliding right); peeking (the character slides out) or expanding restores full mouse tracking, and while asleep / do-not-disturb the pet keeps the mini-sleep pose regardless of mouse movement:
 ① turning on 极简模式 switches the pet to the **crabwalk sprite** (clawd-mini-crabwalk) and it **walks slowly**
 (0.12px/ms, ease-out quad) toward the nearest edge of its own display, then **parabola-jumps fully off-screen in 350ms**
 (40px arc peak) → pauses 300ms → lands at the mini spot, plays the **3.2s mini-enter animation** → mini-idle; ② dragging in
@@ -458,7 +460,7 @@ snapped pet → a **350ms parabola jump** (40px arc) back to its pre-mini positi
 the snap zone). It then sits cropped **at the same size** (`offset_ratio 0.486`, no scaling, no bubble). **Mini state slots**:
 mini-idle (default; the SVG carries breathing / blinking / arm swing), mini-enter / mini-enter-sleep (entry; DND uses
 enter-sleep and rests at mini-sleep), mini-working (busy), mini-alert / mini-happy / mini-sleep, mini-peek (hover peek).
-Moving the mouse near the snapped position makes the pet **peek out** with a wave + blink; without a click it retracts.
+Moving the mouse near the snapped position makes the pet **peek out** with a wave + blink; without a click it retracts — **while asleep (market closed / DND) it stays at mini-sleep with no wave and no hover peek**.
 **In the snapped state only a left-click works**: it cannot be dragged and has no right-click; clicking it unlocks mini
 and **hops out in one quick jump** (0.3s) to the position it had before mini — **the landing spot is force-clamped inside
 the screen with a margin**.

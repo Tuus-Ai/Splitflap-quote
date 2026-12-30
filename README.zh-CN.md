@@ -401,7 +401,9 @@ electron 二进制下载走 `ELECTRON_MIRROR=https://npmmirror.com/mirrors/elect
 | `market.state` LIVE / `user.edit` | editing |
 | `market.state` CLOSED；或空闲 60 秒 → 打哈欠 3 秒 → 打盹 20 秒 → 倒下 1.5 秒 | sleeping |
 
-- **睡眠序列**：idle 60s → yawn 3s → drowsy 20s → collapse 1.5s → sleeping；被叫醒（点击 / 拖拽 / 有事件）播 wake 1.5s。
+- **睡眠序列（idle → 打哈欠 → 打盹 → 倒下 → 睡）**：idle 60s → yawn 3s → drowsy 20s → collapse 1.5s → sleeping；被叫醒（点击 / 按下拖拽 / 非 DND 事件）播 wake 1.5s。
+- **睡着不响应鼠标活动**：睡着（以及打哈欠 / 打盹 / 倒下阶段）时鼠标移动、悬停都**不唤醒、不打断**，眼睛也不跟随；**只有点击 / 按下（拖拽起手）或非 DND 事件**才叫醒，醒来播 wake 1.5s，之后才可拖动、眼睛恢复跟随。
+- **收盘 = sleeping**：`market.state` CLOSED 直接进 sleeping，不经过打哈欠序列；所以收盘后极简贴边是 mini-sleep 造型 —— **不招手、悬停不探头**（peek 不触发），点击才醒来。
 
 ```
 状态图（简）:
@@ -412,11 +414,11 @@ electron 二进制下载走 `ELECTRON_MIRROR=https://npmmirror.com/mirrors/elect
   sleeping ──(点击/拖拽/事件 → wake 1.5s)──→ idle
   dnd 开 ──→ sleeping（跳过打盹；屏蔽事件）；dnd 关 ──→ wake 1.5s ──→ idle
 ```
-  **DND（休眠 / 免打扰）**：跳过打盹直接 sleeping，并**屏蔽事件**；关闭 DND 时播 wake 醒来。
+  **DND（休眠 / 免打扰）**：跳过打哈欠/打盹直接 sleeping（极简里用 mini-enter-sleep 入场、落位 mini-sleep），并**屏蔽事件**；关闭 DND 时播 wake 1.5s 醒来。
 - **空闲随机**：基础待机帧停 10 秒 → 随机播一个空闲动画（look 6.5s / 吹泡泡 13.5s / 读书 14s）→ 回基础帧；
   只换画面不改逻辑状态，眼睛追踪 / 眨眼 / 呼吸照常，重要提醒随时打断。靠屏幕右半边时泡泡帧会镜像。
 - **鼠标移动**：眼睛持续跟随，**不切自动表情** —— 随机 idle、彩蛋、打盹都不启动，正在播的随机 idle 会立刻打断回 follow；
-  停手 1.2 秒后才恢复。转圈眩晕、点击 / 双击、气泡、极简解锁这些事件优先于跟随。
+  停手 1.2 秒后才恢复（睡着 / 打盹时除外：不跟随、不唤醒）。转圈眩晕、点击 / 双击、气泡、极简解锁这些事件优先于跟随。
 
 **交互**：单击播 click-left / click-right（点左半边还是右半边），单击同时切换气泡；1.5 秒内连点三次会烦（annoyed）；
 双击播 double（问号）；拖拽时换成 react-drag（挤眼 `> <` + 晃腿），**光标停手 1.2 秒就回落 idle 帧**，光标再动马上切回拖拽帧。
@@ -441,7 +443,7 @@ electron 二进制下载走 `ELECTRON_MIRROR=https://npmmirror.com/mirrors/elect
 贴边后是 mini 造型，**同一尺寸裁切**（`offset_ratio 0.486`，不缩放、不画气泡）。**mini 状态槽**：mini-idle（常态，
 SVG 自带呼吸/眨眼/摆臂）、mini-enter / mini-enter-sleep（入场，DND 用 enter-sleep，落位后 mini-sleep）、mini-working（忙碌）、
 mini-alert / mini-happy / mini-sleep、mini-peek（悬停探头）。鼠标移到吸附位置附近 → 桌宠**探出来一大部分**并播招手 + 眨眼，
-没点击过一会儿就缩回。**吸附态只响应左键点击**：拖不动、无右键；点一下 → 解锁极简，**整段快速跳出来**（0.3s），
+没点击过一会儿就缩回；**睡着（收盘 / DND）时保持 mini-sleep，不招手、悬停不探头**。**吸附态只响应左键点击**：拖不动、无右键；点一下 → 解锁极简，**整段快速跳出来**（0.3s），
 落在开启极简前的位置——**落点强制收进屏幕内留边距**。
 
 **事件**：行情刷新、涨跌越阈值、趋势信号翻转、市场状态切换时发内部事件，桌宠订阅它们：

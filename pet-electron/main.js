@@ -139,9 +139,9 @@ function place(x, y) {
 
 function miniArt(t) {
   const fr = CFG.theme.mini.states;
-  if (peek) return fr.peek.file;
-  // 睡着/打盹优先于「鼠标刚动」：睡着了不会被鼠标活动唤醒（只有点击/拖拽才醒）
+  // 睡着/打盹优先于「鼠标刚动」和悬停探头：不招手、不探头，只有点击/拖拽才醒
   if (pet.state === 'sleeping' || pet.drowsy) return fr.sleeping.file;
+  if (peek) return fr.peek.file;
   if (t - lastMoveT < (CFG.move_hold_sec || 1.2)) return fr.idle.file;
   if (pet.state === 'approval' || pet.state === 'error') return fr.alert.file;
   if (pet.state === 'success') return fr.happy.file;
@@ -306,7 +306,8 @@ function tickPeek(t) {
   const [wx, wy] = win.getPosition();
   const hx = wx + hitRectClient[0], hy = wy + hitRectClient[1];
   const hw = hitRectClient[2], hh = hitRectClient[3];
-  const over = cursor.x >= hx && cursor.x <= hx + hw && cursor.y >= hy && cursor.y <= hy + hh;
+  const asleep = pet.state === 'sleeping' || pet.drowsy;
+  const over = !asleep && cursor.x >= hx && cursor.x <= hx + hw && cursor.y >= hy && cursor.y <= hy + hh;
   const off = M.PEEK_DIST * (mini === 1 ? 1 : -1);
   if (over && !peek) { peek = true; animTo('peek-in', win.getPosition()[0] + off, win.getPosition()[1]); }
   else if (!over && peek) { peek = false; animTo('peek-out', win.getPosition()[0] - off, win.getPosition()[1]); }
