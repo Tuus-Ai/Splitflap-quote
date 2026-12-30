@@ -24,9 +24,16 @@ function arg(name, def) {
 }
 const IPC_PORT = parseInt(arg('--ipc-port', '0'), 10);
 const PARENT_PID = parseInt(arg('--parent-pid', '0'), 10);
-const ASSETS_DIR = arg('--assets-dir',
-  app.isPackaged ? path.join(process.resourcesPath, 'pet-assets')
-                 : path.join(__dirname, '..', 'pet', 'assets', 'clawd'));
+// 主题配置（states/mini/eye/hitBoxes/bubble/accessories）与素材目录
+// 主题：状态→素材映射、mini 槽、眼睛、命中框、气泡配色、accessories、优先级。
+// 换主题 = 换 theme.json + 素材目录：设置 pet.theme_dir 指向外部主题目录（含 theme.json 与
+// assets/<主题>/），或改内置 pet-electron/theme/ + pet-electron/assets/。重启桌宠生效。
+const THEME_DIR = arg('--theme-dir', '');
+const THEME = THEME_DIR ? require(path.join(THEME_DIR, 'theme.json')) : require('./theme/theme.json');
+const ASSETS_DIR = THEME_DIR
+  ? path.join(THEME_DIR, String(THEME.assets || 'assets/clawd').split('/').pop())
+  : (app.isPackaged ? path.join(process.resourcesPath, String(THEME.assets || 'assets/clawd'))
+                    : path.join(__dirname, String(THEME.assets || 'assets/clawd')));
 
 const TRACE = process.argv.includes('--trace');
 const WIN_W = 336, WIN_H = 256;
@@ -101,7 +108,7 @@ function primaryBounds() { return screen.getPrimaryDisplay().bounds; }
 function curWork() { return primaryWork(); }
 function restX() {
   const wa = curWork();
-  const ratio = CFG.theme.mini.offset_ratio || 0.486;
+  const ratio = CFG.theme.mini.offsetRatio || 0.486;
   return mini === 1 ? wa.x - Math.round(WIN_W * ratio) : wa.x + wa.width - Math.round(WIN_W * (1 - ratio));
 }
 function walkTargetX() {
@@ -131,15 +138,15 @@ function place(x, y) {
 }
 
 function miniArt(t) {
-  const fr = CFG.theme.mini.frames;
-  if (peek) return fr.peek || fr.idle;
+  const fr = CFG.theme.mini.states;
+  if (peek) return fr.peek.file;
   // 睡着/打盹优先于「鼠标刚动」：睡着了不会被鼠标活动唤醒（只有点击/拖拽才醒）
-  if (pet.state === 'sleeping' || pet.drowsy) return fr.sleeping || fr.idle;
-  if (t - lastMoveT < (CFG.move_hold_sec || 1.2)) return fr.idle;
-  if (pet.state === 'approval' || pet.state === 'error') return fr.alert || fr.idle;
-  if (pet.state === 'success') return fr.happy || fr.idle;
-  if (pet.busy_level > 0 && ['thinking', 'working', 'editing'].includes(pet.state)) return fr.working || fr.idle;
-  return fr.idle;
+  if (pet.state === 'sleeping' || pet.drowsy) return fr.sleeping.file;
+  if (t - lastMoveT < (CFG.move_hold_sec || 1.2)) return fr.idle.file;
+  if (pet.state === 'approval' || pet.state === 'error') return fr.alert.file;
+  if (pet.state === 'success') return fr.happy.file;
+  if (pet.busy_level > 0 && ['thinking', 'working', 'editing'].includes(pet.state)) return fr.working.file;
+  return fr.idle.file;
 }
 function art(t) {
   const th = CFG.theme;
@@ -147,19 +154,20 @@ function art(t) {
     const ph = miniPhase;
     // 贴左时整体镜像：右手招向屏内（贴右时原生左手已朝屏内）
     const m = mini === 1;
-    if (ph === 'crabwalk') return [th.mini.frames.crabwalk || 'clawd-mini-crabwalk.svg', m];
+    const ms = th.mini.states || {};
+    if (ph === 'crabwalk') return [ms.crabwalk.file, m];
     if (ph === 'jump' || ph === 'pre' || ph === 'enter') {
-      const fr = CFG.dnd ? (th.mini.frames.enter_sleep || 'clawd-mini-enter-sleep.svg')
-                         : (th.mini.frames.enter || 'clawd-mini-enter.svg');
+      const fr = CFG.dnd ? (ms.enter_sleep || ms.enter).file : ms.enter.file;
       return [fr, m];
     }
     if (peek) return [miniArt(t), m];
     if (ph !== 'slide') return [miniArt(t), m];
   }
-  const fr = th.frames;
-  if (t < pet.dizzy_until) return [fr.dizzy || fr.idle, false];
-  if (pet.dragging && t - lastMoveT < (CFG.move_hold_sec || 1.2)) return [fr.drag || fr.idle, false];
-  if (pet.stage) return [fr[pet.stage] || fr.idle, false];
+  const fr = th.states;
+  const fileOf = (name) => (fr[name] || fr.idle).file;
+  if (t < pet.dizzy_until) return [fileOf('dizzy'), false];
+  if (pet.dragging && t - lastMoveT < (CFG.move_hold_sec || 1.2)) return [fileOf('drag'), false];
+  if (pet.stage) return [fileOf(pet.stage), false];
   if (t < pet.react_until) {
     const r = (th.reactions || {})[pet.react_kind] || {};
     const files = r.files || [];
@@ -170,22 +178,22 @@ function art(t) {
     }
   }
   if (pet.state === 'working') {
-    for (const tier of th.working_tiers || []) if (pet.busy_level >= tier.min) return [tier.file, false];
+    for (const tier of th.workingTiers || []) if (pet.busy_level >= tier.min) return [tier.file, false];
   }
   let auto = null, mirror = false;
-  if (pet.drowsy) auto = fr.drowsy || fr.sleeping;
+  if (pet.drowsy) auto = fileOf('drowsy');
   else if (pet.egg) auto = pet.egg;
   else if (pet.state === 'idle' && pet.idle_idx) {
-    const a = (th.idle_animations || [])[pet.idle_idx - 1];
+    const a = (th.idleAnimations || [])[pet.idle_idx - 1];
     auto = a.file;
     const b = nearestBounds(win.getPosition()[0], win.getPosition()[1]);
-    mirror = !!a.mirror_on_right && win.getPosition()[0] > (b.x + b.width) / 2;
+    mirror = !!a.mirrorOnRight && win.getPosition()[0] > (b.x + b.width) / 2;
   }
   if (auto) {
     const moving = t - lastMoveT < (CFG.move_hold_sec || 1.2);
-    return moving ? [fr.idle, false] : [auto, mirror];
+    return moving ? [fileOf('idle'), false] : [auto, mirror];
   }
-  return [fr[pet.state] || fr.idle, false];
+  return [fileOf(pet.state), false];
 }
 
 function pushState(t) {
@@ -208,19 +216,19 @@ function pushState(t) {
 function trackEyes(t) {
   const eye = CFG.theme.eye;
   const key = mini ? 'mini' : (pet.drowsy ? 'drowsy' : pet.state);
-  if (pet.dragging || t < pet.react_until || t < pet.dizzy_until || !eye.states.includes(key)) {
+  if (pet.dragging || t < pet.react_until || t < pet.dizzy_until || !eye.followStates.includes(key)) {
     pupilF = [0, 0]; pupil = [0, 0];
     return;
   }
   const [wx, wy] = win.getPosition();
-  const ex = wx + WIN_W * eye.ratio_x;
-  const ey = wy + WIN_H * eye.ratio_y;
+  const ex = wx + WIN_W * eye.ratioX;
+  const ey = wy + WIN_H * eye.ratioY;
   const c = screen.getCursorScreenPoint();
   const dx = c.x - ex, dy = c.y - ey;
   const d = Math.hypot(dx, dy);
   let tx = 0, ty = 0;
   if (d > 1e-6) {
-    const k = Math.min(1, d / (WIN_W * 0.6)) * eye.max_offset / d;
+    const k = Math.min(1, d / (WIN_W * 0.6)) * eye.maxOffset / d;
     tx = dx * k; ty = dy * k;
   }
   // 极简态的眼睛方向（视觉方向）：
@@ -236,7 +244,7 @@ function trackEyes(t) {
     const visual = moving
       ? (Math.sign(miniAnim.x1 - miniAnim.x0) || 1)
       : (mini === 1 ? 1 : -1);
-    tx = visual * mirror * eye.max_offset;
+    tx = visual * mirror * eye.maxOffset;
     fastEye = moving;      // 平移中直接切向移动方向（缓动会看起来"没生效"）
   }
   const kx = fastEye ? 1 : EYE_LERP;
@@ -471,16 +479,25 @@ function parentAlive() {
 
 // ---- 窗口 ----
 function buildHtml() {
+  // 素材：主题根目录的 *.svg + mini/ 子目录（层级与主题配置里的路径一致）
   const tpl = [];
-  for (const f of fs.readdirSync(ASSETS_DIR)) {
-    if (!f.endsWith('.svg')) continue;
-    const svg = fs.readFileSync(path.join(ASSETS_DIR, f), 'utf8');
-    tpl.push(`<template id="sv-${f.replace('.svg', '')}">${svg}</template>`);
-  }
+  const walk = (dir, prefix) => {
+    let files = [];
+    try { files = fs.readdirSync(dir); } catch (e) { return; }
+    for (const f of files) {
+      const full = path.join(dir, f);
+      if (fs.statSync(full).isDirectory()) { walk(full, prefix + f + '/'); continue; }
+      if (!f.endsWith('.svg')) continue;
+      const svg = fs.readFileSync(full, 'utf8');
+      tpl.push(`<template id="sv-${prefix}${f.replace('.svg', '')}">${svg}</template>`);
+    }
+  };
+  walk(ASSETS_DIR, '');
   const css = fs.readFileSync(path.join(__dirname, 'styles.css'), 'utf8');
   const js = fs.readFileSync(path.join(__dirname, 'renderer.js'), 'utf8');
   return `<!doctype html><html><head><meta charset="utf-8"><style>${css}</style></head>
 <body><div id="stage"></div>
+<div id="accessories"></div>
 <div id="bubble"><div class="body" id="bubble-body"></div><div class="pin" id="bubble-pin">📌</div></div>
 ${tpl.join('\n')}
 <script>${js}</script></body></html>`;
@@ -527,11 +544,9 @@ window.addEventListener('contextmenu', (e) => {
 function pushCfgToRenderer() {
   if (!win) return;
   win.webContents.send('cfg', {
-    hit_boxes: CFG.theme.hit_boxes,
-    hit_box_files: CFG.theme.hit_box_files || {},
-    wide_hitbox_files: CFG.theme.wide_hitbox_files || [],
-    sleeping_hitbox_files: CFG.theme.sleeping_hitbox_files || [],
-    eye: CFG.theme.eye,
+    theme: CFG.theme,
+    bubble: CFG.theme.bubble,
+    accessories: CFG.theme.accessories || [],
   });
 }
 function createRender(x, y) {
@@ -546,6 +561,7 @@ function createRender(x, y) {
   win.setIgnoreMouseEvents(true);
   win.loadURL('data:text/html;charset=utf-8,' + encodeURIComponent(buildHtml()));
   win.webContents.on('did-finish-load', pushCfgToRenderer);
+  if (TRACE) win.webContents.on('console-message', (e, level, msg) => console.log('RENDER', msg));
   win.on('closed', () => { win = null; app.quit(); });
 }
 

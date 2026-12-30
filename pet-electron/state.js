@@ -22,13 +22,14 @@
 //   enter-sleep）、mini-working（忙碌）、mini-alert / mini-happy / mini-sleep、mini-peek（悬停探头）。
 'use strict';
 
+const THEME = require('./theme/theme.json');
+
 const CFG = {
   enabled: true, visible: true, bubble: 'brief', dnd: false, meeting: false,
   mini_mode: false, bubble_show_sec: 4.0, bubble_alert_sec: 6.0, bubble_auto_alert: true,
   min_hold: 0.5, busy_window: 10.0, busy_count: 2, transient: 8.0,
   // 最小显示时长（秒）：状态至少显示这么久，低优先级事件才允许顶掉（防闪切）
-  min_display: { error: 5.0, approval: 4.0, success: 3.0, working: 1.0, editing: 1.0,
-                 thinking: 1.0, idle: 0.5, sleeping: 0.5 },
+  min_display: {},
   idle_to_drowsy: 60.0, drowsy: 20.0, dizzy: 5.5, idle_gap: 10.0, move_hold_sec: 1.2,
   yawn_sec: 3.0, collapse_sec: 1.5, wake_sec: 1.5,
   edge_snap: 4, spin_window: 3.0, spin_angle: 1800.0, spin_pause: 0.3,
@@ -44,39 +45,23 @@ const CFG = {
                       bubble: { LIVE: '开盘，盯盘中', BREAK: '午间休市', CLOSED: '已收盘，睡觉' } },
     'user.edit': { state: 'editing' },
   },
-  theme: {
-    frames: { idle: 'clawd-idle-follow.svg', thinking: 'clawd-working-thinking.svg',
-              working: 'clawd-working-typing.svg', editing: 'clawd-designing.svg',
-              approval: 'clawd-notification.svg', error: 'clawd-error.svg',
-              success: 'clawd-happy.svg', sleeping: 'clawd-sleeping.svg',
-              drowsy: 'clawd-idle-doze.svg', dizzy: 'clawd-dizzy.svg',
-              drag: 'clawd-react-drag.svg',
-              yawn: 'clawd-idle-yawn.svg', collapse: 'clawd-collapse-sleep.svg',
-              wake: 'clawd-wake.svg' },
-    idle_animations: [{ file: 'clawd-idle-look.svg', sec: 6.5 },
-                      { file: 'clawd-idle-bubble.svg', sec: 13.5, mirror_on_right: true },
-                      { file: 'clawd-idle-reading.svg', sec: 14.0 }],
-    reactions: { click_left: { files: ['clawd-react-left.svg'], sec: 2.5 },
-                 click_right: { files: ['clawd-react-right.svg'], sec: 2.5 },
-                 annoyed: { files: ['clawd-react-annoyed.svg'], sec: 3.5 },
-                 double: { files: ['clawd-react-double.svg', 'clawd-react-double-jump.svg'], sec: 3.5 } },
-    mini: { offset_ratio: 0.486,
-            frames: { idle: 'clawd-mini-idle.svg', enter: 'clawd-mini-enter.svg',
-                      enter_sleep: 'clawd-mini-enter-sleep.svg',
-                      crabwalk: 'clawd-mini-crabwalk.svg', peek: 'clawd-mini-peek.svg',
-                      working: 'clawd-mini-typing.svg', alert: 'clawd-mini-alert.svg',
-                      happy: 'clawd-mini-happy.svg', sleeping: 'clawd-mini-sleep.svg' } },
-    eye: { ratio_x: 0.489, ratio_y: 0.756, max_offset: 3.0, body_scale: 0.33, shadow_shift: 0.3,
-           states: ['idle', 'drowsy', 'mini'] },
-    hit_boxes: { default: [-1, 5, 17, 12], sleeping: [-2, 9, 19, 7], wide: [-3, 3, 21, 14] },
-    hit_box_files: {},
-    wide_hitbox_files: ['clawd-error.svg', 'clawd-notification.svg'],
-    sleeping_hitbox_files: ['clawd-sleeping.svg', 'clawd-collapse-sleep.svg'],
-  },
+  // 主题相关（状态→素材、mini 槽、眼睛、命中框、气泡配色）全部来自 theme/theme.json，
+  // 换主题 = 换 assets 目录 + 换 theme.json，状态机逻辑不动。
   pet_pos: null,
+  theme: THEME,
 };
 
-const PRIORITY = { sleeping: 0, idle: 1, thinking: 2, editing: 3, working: 4, success: 5, approval: 6, error: 7 };
+// 各状态的最小显示时长来自主题配置（状态→动画映射表数据化）
+for (const [st, def] of Object.entries(THEME.states || {})) {
+  if (def && def.minDisplaySec != null) CFG.min_display[st] = def.minDisplaySec;
+}
+if (!CFG.min_display.idle) CFG.min_display.idle = 0.5;
+if (!CFG.min_display.sleeping) CFG.min_display.sleeping = 0.5;
+
+// 状态优先级（高→低）来自主题配置；缺省用内置表
+const PRIORITY = Object.assign(
+  { sleeping: 0, idle: 1, thinking: 2, editing: 3, working: 4, success: 5, approval: 6, error: 7 },
+  THEME.priority || {});
 const TRANSIENT = new Set(['approval', 'error', 'success']);
 const ALERT_STATES = new Set(['approval', 'error']);
 const ALERT_TYPES = new Set(['quote.threshold', 'signal.flip']);
@@ -276,7 +261,7 @@ class PetState {
   }
 
   _advanceIdle(t) {
-    const anims = this.cfg.theme.idle_animations || [];
+    const anims = this.cfg.theme.idleAnimations || [];
     if (this.idle_idx || !anims.length) {
       this.idle_idx = 0;
       this.idle_next = t + (this.cfg.idle_gap || 10);
@@ -355,4 +340,4 @@ class SpinWatch {
   }
 }
 
-module.exports = { CFG, PetState, SpinWatch, M, PRIORITY };
+module.exports = { CFG, PetState, SpinWatch, M, PRIORITY, THEME };

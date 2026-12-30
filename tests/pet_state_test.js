@@ -81,7 +81,7 @@ function ok(name, cond, detail) {
 // 7) mini 眼睛方向规则（与 main.js trackEyes 一致）：
 //    贴左整体镜像 → 视觉方向 = -内部 tx；静止朝屏内；平移中看移动方向
 {
-  const M = CFG.theme.eye.max_offset;
+  const M = CFG.theme.eye.maxOffset;
   // main.js：视觉方向 = sign（静止朝屏内 / 移动看方向）；内部 tx = 视觉 × mirror
   const seen = (mini, x0, x1) => {
     const sign = x1 === undefined ? (mini === 1 ? 1 : -1) : (Math.sign(x1 - x0) || 1);

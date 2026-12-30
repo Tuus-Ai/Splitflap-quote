@@ -43,6 +43,12 @@ html, body { margin: 0; padding: 0; background: transparent !important; overflow
 body.grabbable #stage { cursor: pointer; }
 body.grabbing #stage { cursor: grabbing; }
 
+/* ---- 装扮层（预留）：叠在角色上的配件 SVG（帽子/道具等），位置由主题配置给 ---- */
+#accessories { position: absolute; left: 0; top: 0; width: 336px; height: 200px;
+               overflow: visible; pointer-events: none; z-index: 4; }
+#accessories .accessory { pointer-events: none; transform-origin: 50% 50%; }
+#accessories .accessory[data-slot="head"] { transform-origin: 50% 100%; }
+
 /* ---- 拖拽：不叠加压扁/lean/eye 偏移 —— 本体在光标下纹丝不动（挤眼晃腿来自 drag 帧自带动画）---- */
 body.dragging #eyes-js, body.dragging #body-js, body.dragging #shadow-js { transition: none !important; }
 

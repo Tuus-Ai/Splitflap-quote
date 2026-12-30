@@ -1,37 +1,41 @@
-// 桌宠渲染进程的 renderer（自己写；动画在 SVG 自带的 <style> 里，这里不重做）
-// 职责：按 Python 推来的状态换 SVG、平移 #eyes-js / #body-js / #shadow-js 做眼睛跟随、
-//       气泡 DOM、上报命中矩形（命中框配置见 pet/config.py）。
+// 桌宠渲染进程的 renderer：按主题配置换帧、眼睛跟随、气泡 DOM、命中框上报、装扮(accessory)挂载点。
+// 主题数据由主进程推送（cfg 消息 → window.PET.theme）；文件名/坐标全部来自主题配置，代码不写死。
 const { ipcRenderer } = require('electron');
 
 const stage = document.getElementById('stage');
 const bubble = document.getElementById('bubble');
 const bubbleBody = document.getElementById('bubble-body');
 const pin = document.getElementById('bubble-pin');
+const accessoryLayer = document.getElementById('accessories');   // 装扮层挂载点（预留）
 
-let PET = null;                  // 主进程推来的主题配置：hit_boxes / eye 等
-let curArt = '';
+let PET = null;                  // 主题配置 { theme, bubble, accessories }
+let curArt = '';                 // 当前 SVG 的模板 id
 
-function showSvg(file) {
-  const t = document.getElementById('sv-' + file.replace(/\.svg$/, ''));
-  if (!t) return;
-  stage.innerHTML = t.innerHTML;                 // SVG 自带的 <style> 跟着进 DOM，动画才生效
-  curArt = file;
+function theme() { return (PET && PET.theme) || {}; }
+function hitBoxConfig() { return theme().hitBoxes || {}; }
+
+// 主题配置的命中框：按文件优先，其次 wide/sleeping 名单，最后 default
+function hitBoxFor(file) {
+  const hb = hitBoxConfig();
+  const base = file.includes('/') ? file.split('/').pop() : file;
+  if (hb.perFile && hb.perFile[base]) return hb.perFile[base];
+  if ((hb.sleepingFiles || []).includes(base)) return hb.sleeping;
+  if ((hb.wideFiles || []).includes(base)) return hb.wide;
+  return hb.default;
 }
 
-// 命中框（SVG 用户坐标）→ client 矩形（getScreenCTM 在 Electron 里就是窗口 client 坐标）
-function hitBoxFor(file) {
-  if (!PET) return null;
-  const hb = (PET.hit_box_files || {})[file];
-  if (hb) return hb;
-  if ((PET.sleeping_hitbox_files || []).includes(file)) return PET.hit_boxes.sleeping;
-  if ((PET.wide_hitbox_files || []).includes(file)) return PET.hit_boxes.wide;
-  return PET.hit_boxes.default;
+function showSvg(file) {
+  const tpl = document.getElementById('sv-' + file.replace(/\.svg$/, '').replace(/\//g, '-'));
+  if (!tpl) return;
+  stage.innerHTML = tpl.innerHTML;                 // SVG 自带的 <style> 跟着进 DOM，动画才生效
+  curArt = file;
 }
 
 function bodyBox() {
   const svg = stage.querySelector('svg');
   if (!svg) return null;
-  const hb = hitBoxFor(curArt) || [-1, 5, 17, 12];
+  const hb = hitBoxFor(curArt);
+  if (!hb) return null;
   const m = svg.getScreenCTM();
   if (!m) return null;
   const x0 = m.a * hb[0] + m.c * hb[1] + m.e;
@@ -58,21 +62,33 @@ function reportGeom() {
   if (!svg) return;
   const r = svg.getBoundingClientRect();
   const h = hitRect();
-  if (h) ipcRenderer.send('hit-rect', h);            // 给 Electron main 做光标轮询
+  if (h) ipcRenderer.send('hit-rect', h);
   ipcRenderer.send('to-main', { t: 'geom', hit: h || [0, 0, 0, 0], win: [r.left, r.top, r.width, r.height] });
 }
 
-// 眼睛跟随：偏移量是 SVG 用户坐标（viewBox 45x45），SVG 自带 transition 负责平滑
+// 眼睛跟随：偏移量是 SVG 用户坐标（主题配置给出上限与身体/阴影系数）
 function applyEye(p) {
   const svg = stage.querySelector('svg');
   if (!svg) return;
-  const e = (PET && PET.eye) || { body_scale: 0.33, shadow_shift: 0.3 };
+  const e = theme().eye || { bodyScale: 0.33, shadowShift: 0.3 };
   const eyes = svg.querySelector('#eyes-js');
   const body = svg.querySelector('#body-js');
   const shadow = svg.querySelector('#shadow-js');
   if (eyes) eyes.style.transform = `translate(${p[0]}px,${p[1]}px)`;
-  if (body) body.style.transform = `translate(${p[0] * e.body_scale}px,${p[1] * e.body_scale}px)`;
-  if (shadow) shadow.style.transform = `translate(${p[0] * e.shadow_shift}px,0)`;
+  if (body) body.style.transform = `translate(${p[0] * e.bodyScale}px,${p[1] * e.bodyScale}px)`;
+  if (shadow) shadow.style.transform = `translate(${p[0] * e.shadowShift}px,0)`;
+}
+
+function applyBubbleStyle() {
+  const b = (PET && PET.bubble) || {};
+  if (b.bg) bubble.style.background = b.bg;
+  if (b.fg) bubble.style.color = b.fg;
+  if (b.stroke) bubble.style.borderColor = b.stroke;
+  if (b.radius != null) bubble.style.borderRadius = b.radius + 'px';
+  if (b.padding) bubble.style.padding = b.padding.join(' ') + 'px';
+  if (b.fontSize) bubble.style.fontSize = b.fontSize + 'px';
+  if (b.lineHeight) bubble.style.lineHeight = b.lineHeight + 'px';
+  if (b.pin) pin.textContent = b.pin;
 }
 
 function setBubble(s) {
@@ -85,7 +101,36 @@ function setBubble(s) {
   if (show) bubbleBody.textContent = s.bubble;
 }
 
-// Python 推来的状态（全量，Python 侧已去重）
+// ---- 装扮层（预留）：按主题配置的 accessories 过滤出当前该显示的，挂到 accessoryLayer ----
+// 每项：{ id, file, slot, x, y, scale, z, when: { always | states:[...] | random: {chance} } }
+function accessoryAllowed(acc, state) {
+  const w = acc.when || { always: true };
+  if (w.always) return true;
+  if (w.states && w.states.includes(state)) return true;
+  if (w.random && Math.random() < (w.random.chance || 0)) return true;
+  return false;
+}
+function renderAccessories(state) {
+  if (!accessoryLayer) return;
+  const list = (PET && PET.accessories) || [];
+  accessoryLayer.innerHTML = '';
+  for (const acc of list.filter((a) => accessoryAllowed(a, state))) {
+    const tpl = document.getElementById('sv-' + String(acc.file).replace(/\.svg$/, '').replace(/\//g, '-'));
+    if (!tpl) continue;
+    const holder = document.createElement('div');
+    holder.className = 'accessory';
+    holder.dataset.slot = acc.slot || 'body';
+    holder.innerHTML = tpl.innerHTML;
+    holder.style.position = 'absolute';
+    holder.style.left = (acc.x || 0) + 'px';
+    holder.style.top = (acc.y || 0) + 'px';
+    if (acc.scale) holder.style.transform = `scale(${acc.scale})`;
+    if (acc.z != null) holder.style.zIndex = acc.z;
+    accessoryLayer.appendChild(holder);
+  }
+}
+
+// 主进程推来的状态（全量，Python 侧已去重）
 ipcRenderer.on('state', (e, s) => {
   const artChanged = s.art && s.art !== curArt;
   if (artChanged) showSvg(s.art);
@@ -95,11 +140,17 @@ ipcRenderer.on('state', (e, s) => {
   document.body.classList.toggle('dragging', !!s.dragging);
   applyEye(s.pupil || [0, 0]);
   setBubble(s);
+  renderAccessories(s.state || 'idle');
   if (artChanged) { updateHit(); setTimeout(reportGeom, 40); }   // 换帧后布局变了，重量矩形（mini 贴边靠它）
 });
 
-ipcRenderer.on('cfg', (e, c) => { PET = c; updateHit(); reportGeom(); });
-ipcRenderer.on("eye", (e, s) => applyEye(s.pupil || [0, 0]));
+ipcRenderer.on('cfg', (e, c) => {
+  PET = c;
+  applyBubbleStyle();
+  updateHit();
+  reportGeom();
+});
+ipcRenderer.on('eye', (e, s) => applyEye(s.pupil || [0, 0]));
 ipcRenderer.on('ask-geom', () => reportGeom());
 
 // 命中：只有本体框响应按下/拖拽（悬停手型也只看本体）
@@ -111,8 +162,6 @@ function inBody(x, y) {
 function updateHit() { bodyRect = bodyBox() || [0, 0, 0, 0]; }
 
 // ---- 鼠标交互：本窗永远不接收（setIgnoreMouseEvents(true)）；交互走独立输入窗 hitWin ----
-// 输入窗事件经 main 转发成同样的 ev 消息给 Python，本文件不需要任何鼠标监听。
-
 showSvg('clawd-idle-follow');
 updateHit();
 reportGeom();

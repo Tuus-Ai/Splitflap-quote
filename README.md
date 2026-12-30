@@ -348,13 +348,17 @@ python tools/make_readme_assets.py
 A small Clawd sits in the corner of the desktop and changes state with the market. **Off by default**; with it off the app behaves exactly as before.
 
 **Architecture (pure Electron pet)**: the pet itself (state machine / window / interaction / coordinates) lives **entirely
-in a standalone Electron sub-app** (`pet-electron/`); the Python main app only **emits market events and menu settings**
-over local IPC (`127.0.0.1`, newline-delimited JSON: `{t:'ev',...}` events / `{t:'cfg',...}` settings). Windows, coordinates,
+in a standalone Electron sub-app** (`pet-electron/`); the Python main app only **emits market events** (quote refresh /
+threshold / signal / market state → `emit`) **and pushes menu settings** over local IPC (`127.0.0.1`, newline-delimited
+JSON: `{t:'ev',...}` events / `{t:'cfg',...}` settings). **Electron owns**: the state machine (priority / durations /
+sleep / DND), the dual window (render window + input window hitWin = body), dragging (anchored), mini / phase machine,
+eye tracking, bubble, dizzy, position memory, meeting hide/restore and the local HTTP hook. The theme (state→asset map,
+coordinates, bubble colours, accessories) lives in `pet-electron/theme/theme.json`. Windows, coordinates,
 DPI and screen detection are all Electron-native (screen API, DIP everywhere) — no cross-process state/coordinate/hit
 reconciliation. The state machine and animation rules are this project's own independent implementation (MIT).
 The Electron window is `transparent + frame:false + alwaysOnTop + skipTaskbar + focusable:false` — a true **per-pixel
 transparent layered window** (no white box, no black frame, no taskbar / ALT-TAB entry, never steals focus).
-Hit testing uses only the **character body box** (body / limbs / eyes, from `hit_boxes` in `pet/config.py`): the working
+Hit testing uses only the **character body box** (body / limbs / eyes, from `hitBoxes` in the theme config): the working
 state's computer/code window, question marks, stars, the mini peek overflow and the bubble are **not clickable, never show
 the hand cursor, and never start a drag**; only the wide hit box (error / notification) widens it.
 **Dual-window model**: the render window is permanently `setIgnoreMouseEvents(true)` and only displays; a separate input
@@ -477,12 +481,20 @@ drive the pet (64KB body limit, unparsable payloads get 400). There is no UI and
 curl -X POST 127.0.0.1:23333/state -d '{"type":"quote.threshold","message":"⚠️ 茅台跌破 1500","symbol":"sh600519","level":"warn"}'
 ```
 
-**Swapping the character**: put SVGs in any directory and change `theme` (`frames` / `mini` / `idle_animations` /
-`reactions` / `hit_boxes`) in `pet/config.py`, or write `pet.theme` in `settings.json`; in the packaged build the assets
-live in the Electron sub-app's `resources\pet-assets` (copied there by electron-builder's `extraResources`). The bundled
-Clawd assets are the unmodified SVGs: breathing, blinking, arm movement and the per-state vignettes all come from the
-`<style>` embedded in each SVG; the pet only swaps frames, translates `#eyes-js` / `#body-js` / `#shadow-js` (eye
-tracking) and measures the hit rectangle. See `pet/assets/clawd/ASSETS-NOTICE.md`.
+**Themes and extensions (swapping themes / accessories)**: the theme is **data-driven** — the state→asset map, mini slots, eye coordinates, hit boxes, bubble colours, priority, minimum display times and the accessory layer all live in `pet-electron/theme/theme.json`, with assets under `pet-electron/assets/<theme>/` (`*.svg` + `mini/*.svg` + `accessories/`). **Swapping a theme = swapping the asset folder + theme.json, no code changes**:
+
+- Built-in theme: `pet-electron/theme/theme.json` + `pet-electron/assets/clawd/` (packaged: `resources/theme/` and `resources/assets/clawd/`).
+- External theme: create a folder with `theme.json` and `assets/<name>/`, set `pet.theme_dir` in `%LOCALAPPDATA%\Splitflap-quote\settings.json` to that folder, restart the pet (takes effect on next start).
+- **State → animation table** (a theme only replaces assets and mappings; state-machine logic is untouched):
+  - `states.<state>.file` (state frames: idle / thinking / working / editing / approval / error / success / sleeping / drowsy / dizzy / drag / yawn / collapse / wake) + `minDisplaySec`
+  - `priority` (high → low: error 7 > approval 6 > success 5 > working 4 > editing 3 > thinking 2 > idle 1 > sleeping 0)
+  - `mini.states` (mini slots: idle / enter / enter_sleep / crabwalk / peek / working / alert / happy / sleeping) + `mini.offsetRatio`
+  - `idleAnimations` (`file` / `sec` / `mirrorOnRight`); `reactions` (`click_left` / `click_right` / `annoyed` / `double`: `files` + `sec`); `workingTiers` (`min` + `file`)
+  - `eye` (`ratioX` / `ratioY` / `maxOffset` / `bodyScale` / `shadowShift` / `followStates`)
+  - `hitBoxes` (`default` / `sleeping` / `wide` / `perFile` / `wideFiles` / `sleepingFiles`, SVG user units)
+  - `bubble` (`bg` / `fg` / `stroke` / `radius` / `padding` / `fontSize` / `lineHeight` / `width` / `maxLines` / `pin`)
+- **Accessory layer (reserved extension point, empty in v1)**: the `accessories` array in `theme.json`; the renderer already has an `#accessories` mount point. Each item: `{ "id": "cowboy-hat", "file": "accessories/hat.svg", "slot": "head", "x": 0, "y": 0, "scale": 1, "z": 5, "when": { "always": true } | { "states": ["idle","success"] } | { "random": { "chance": 0.1 } } }`. `file` points at an SVG under `assets/<theme>/accessories/`; `slot` is `body` or `head` (head scales from its bottom edge).
+- The bundled Clawd assets are the unmodified SVGs: breathing, blinking, arm movement and the per-state vignettes all come from the `<style>` embedded in each SVG; the pet only swaps frames, translates `#eyes-js` / `#body-js` / `#shadow-js` and measures the hit rectangle. See `pet-electron/assets/clawd/ASSETS-NOTICE.md`.
 
 ---
 
@@ -529,7 +541,7 @@ Single file `splitflap_quote.py`, about 3700 lines, no framework; plus an option
 
 The desktop-pet module's **code** (`pet/`, `pet-electron/`, `tools/`, and the pet hooks in the main program) is MIT as well: state machine, windows, interaction and rendering are an independent implementation; state machine and animation rules are our own, based on publicly observable behavior and general design.
 
-The bundled **Clawd SVG assets and the animation styles embedded in them**: the character is © Anthropic / its original authors. They are **not covered by MIT**, and this is an unofficial fan project with no affiliation or endorsement from Anthropic. The repository ships Clawd only — no other characters — and `tools/strip_svg.py` writes its style-stripped variants to `pet/assets/clawd-static/` so it never overwrites the runtime assets. See `pet/assets/clawd/ASSETS-NOTICE.md`.
+The bundled **Clawd SVG assets and the animation styles embedded in them**: the character is © Anthropic / its original authors. They are **not covered by MIT**, and this is an unofficial fan project with no affiliation or endorsement from Anthropic. The repository ships Clawd only — no other characters — and `tools/strip_svg.py` writes its style-stripped variants to `pet-electron/assets/clawd-static/` so it never overwrites the runtime assets. See `pet-electron/assets/clawd/ASSETS-NOTICE.md`.
 
 ---
 

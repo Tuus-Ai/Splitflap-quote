@@ -22,8 +22,9 @@
 节奏参数（idle 时长、reactions 时长、mini 的 `offset_ratio 0.486`、眼睛 `max_offset 3`、命中框）
 写在 `pet/config.py` 的 `theme` 里。
 
-- 素材由 Electron 子应用（`pet-electron/`）在启动时读取：开发模式读 `pet/assets/clawd/`，
-  打包版读 `pet-electron/resources/pet-assets/`（electron-builder 的 `extraResources` 拷进去的）。
+- 素材由 Electron 子应用（`pet-electron/`）在启动时按主题配置读取：开发模式读
+  `pet-electron/assets/clawd/`（mini 帧在 `mini/`），打包版读 `resources/assets/clawd/`
+  （electron-builder 的 `extraResources` 拷进去的）。主题配置见 `pet-electron/theme/theme.json`。
 
 ## 许可
 
@@ -38,7 +39,7 @@
 
 ## 可选：静态素材
 
-`tools/strip_svg.py` 把同一批 SVG 剥掉 `<style>` 只留几何，输出到 `pet/assets/clawd-static/`
+`tools/strip_svg.py` 把同一批 SVG 剥掉 `<style>` 只留几何，输出到 `pet-electron/assets/clawd-static/`
 （**不会覆盖运行时素材**）。运行时用不到它，只有想要静态图时才跑。
 
 ## PNG（旧，运行时不用）

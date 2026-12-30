@@ -1,4 +1,4 @@
-"""可选工具：把 clawd SVG 剥掉 <style>，只留角色几何，输出到 pet/assets/clawd-static/。
+"""可选工具：把 clawd SVG 剥掉 <style>，只留角色几何，输出到 pet-electron/assets/clawd-static/。
 
 运行时**不用**它 —— 桌宠动画来自 SVG 内嵌的 CSS（Electron 子应用直接加载未修改的 SVG）。
 只有想要静态素材时才跑：python tools/strip_svg.py
@@ -9,7 +9,7 @@ import re
 from pathlib import Path
 
 SRC = Path("_raw_clawd_svg")
-OUT = Path("pet/assets/clawd-static")   # 运行时用原始 SVG（内嵌 <style> 才是动画来源），剥过的另存，别覆盖
+OUT = Path("pet-electron/assets/clawd-static")   # 运行时用原始 SVG（内嵌 <style> 才是动画来源），剥过的另存，别覆盖
 
 MAP = {
     "idle": "clawd-idle-follow.svg",

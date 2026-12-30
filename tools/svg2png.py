@@ -1,4 +1,4 @@
-"""SVG → PNG（开发工具，不进运行时依赖；运行时只读 pet/assets/clawd/*.png）。
+"""SVG → PNG（开发工具，不进运行时依赖；运行时只读 pet-electron/assets/clawd/*.png）。
 
 resvg-py 是自带的 Rust 轮子，不需要 cairo / Inkscape，装到临时目录用完即可：
 

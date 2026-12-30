@@ -58,6 +58,9 @@ class PetClient:
         if appdir:
             cmd.append(appdir)
         cmd += ["--ipc-port", str(self._server._port), "--parent-pid", str(os.getpid())]
+        tdir = (self.cfg or {}).get("theme_dir") or ""
+        if tdir:
+            cmd += ["--theme-dir", str(tdir)]
         if os.environ.get("PET_TRACE"):
             cmd.append("--trace")
         si = None

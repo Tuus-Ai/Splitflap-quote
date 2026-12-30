@@ -1,0 +1,231 @@
+{
+  "id": "clawd",
+  "name": "Clawd",
+  "assets": "assets/clawd",
+  "notes": [
+    "主题配置：换主题 = 换 assets 目录 + 换本文件（状态→素材映射、坐标、气泡配色）。",
+    "状态机逻辑不读本文件以外的素材名：所有文件名都在这里声明。",
+    "accessories 预留装扮层：第一版为空数组；渲染层已留挂载点。"
+  ],
+  "states": {
+    "idle": {
+      "file": "clawd-idle-follow.svg",
+      "minDisplaySec": 0.5
+    },
+    "thinking": {
+      "file": "clawd-working-thinking.svg",
+      "minDisplaySec": 1.0
+    },
+    "working": {
+      "file": "clawd-working-typing.svg",
+      "minDisplaySec": 1.0
+    },
+    "editing": {
+      "file": "clawd-designing.svg",
+      "minDisplaySec": 1.0
+    },
+    "approval": {
+      "file": "clawd-notification.svg",
+      "minDisplaySec": 4.0
+    },
+    "error": {
+      "file": "clawd-error.svg",
+      "minDisplaySec": 5.0
+    },
+    "success": {
+      "file": "clawd-happy.svg",
+      "minDisplaySec": 3.0
+    },
+    "sleeping": {
+      "file": "clawd-sleeping.svg",
+      "minDisplaySec": 0.5
+    },
+    "drowsy": {
+      "file": "clawd-idle-doze.svg",
+      "minDisplaySec": 0.5
+    },
+    "dizzy": {
+      "file": "clawd-dizzy.svg",
+      "minDisplaySec": 0.5
+    },
+    "drag": {
+      "file": "clawd-react-drag.svg",
+      "minDisplaySec": 0.0
+    },
+    "yawn": {
+      "file": "clawd-idle-yawn.svg",
+      "minDisplaySec": 0.0
+    },
+    "collapse": {
+      "file": "clawd-collapse-sleep.svg",
+      "minDisplaySec": 0.0
+    },
+    "wake": {
+      "file": "clawd-wake.svg",
+      "minDisplaySec": 0.0
+    }
+  },
+  "mini": {
+    "offsetRatio": 0.486,
+    "states": {
+      "idle": {
+        "file": "mini/clawd-mini-idle.svg"
+      },
+      "enter": {
+        "file": "mini/clawd-mini-enter.svg"
+      },
+      "enter_sleep": {
+        "file": "mini/clawd-mini-enter-sleep.svg"
+      },
+      "crabwalk": {
+        "file": "mini/clawd-mini-crabwalk.svg"
+      },
+      "peek": {
+        "file": "mini/clawd-mini-peek.svg"
+      },
+      "working": {
+        "file": "mini/clawd-mini-typing.svg"
+      },
+      "alert": {
+        "file": "mini/clawd-mini-alert.svg"
+      },
+      "happy": {
+        "file": "mini/clawd-mini-happy.svg"
+      },
+      "sleeping": {
+        "file": "mini/clawd-mini-sleep.svg"
+      }
+    }
+  },
+  "idleAnimations": [
+    {
+      "file": "clawd-idle-look.svg",
+      "sec": 6.5
+    },
+    {
+      "file": "clawd-idle-bubble.svg",
+      "sec": 13.5,
+      "mirrorOnRight": true
+    },
+    {
+      "file": "clawd-idle-reading.svg",
+      "sec": 14.0
+    }
+  ],
+  "reactions": {
+    "click_left": {
+      "files": [
+        "clawd-react-left.svg"
+      ],
+      "sec": 2.5
+    },
+    "click_right": {
+      "files": [
+        "clawd-react-right.svg"
+      ],
+      "sec": 2.5
+    },
+    "annoyed": {
+      "files": [
+        "clawd-react-annoyed.svg"
+      ],
+      "sec": 3.5
+    },
+    "double": {
+      "files": [
+        "clawd-react-double.svg",
+        "clawd-react-double-jump.svg"
+      ],
+      "sec": 3.5
+    }
+  },
+  "workingTiers": [
+    {
+      "min": 1,
+      "file": "clawd-working-typing.svg"
+    },
+    {
+      "min": 2,
+      "file": "clawd-headphones-groove.svg"
+    },
+    {
+      "min": 3,
+      "file": "clawd-working-building.svg"
+    }
+  ],
+  "eye": {
+    "ratioX": 0.489,
+    "ratioY": 0.756,
+    "maxOffset": 3.0,
+    "bodyScale": 0.33,
+    "shadowShift": 0.3,
+    "followStates": [
+      "idle",
+      "drowsy",
+      "mini"
+    ]
+  },
+  "hitBoxes": {
+    "default": [
+      -1,
+      5,
+      17,
+      12
+    ],
+    "sleeping": [
+      -2,
+      9,
+      19,
+      7
+    ],
+    "wide": [
+      -3,
+      3,
+      21,
+      14
+    ],
+    "perFile": {},
+    "wideFiles": [
+      "clawd-error.svg",
+      "clawd-notification.svg"
+    ],
+    "sleepingFiles": [
+      "clawd-sleeping.svg",
+      "clawd-collapse-sleep.svg"
+    ]
+  },
+  "bubble": {
+    "bg": "#ffffff",
+    "fg": "#1e2026",
+    "stroke": "#d0d0d6",
+    "accent": "#3fd0c9",
+    "radius": 6,
+    "padding": [
+      6,
+      10
+    ],
+    "fontSize": 12,
+    "lineHeight": 17,
+    "width": {
+      "brief": 248,
+      "detail": 320
+    },
+    "maxLines": {
+      "brief": 1,
+      "detail": 2
+    },
+    "tail": true,
+    "pin": "📌"
+  },
+  "accessories": [],
+  "priority": {
+    "error": 7,
+    "approval": 6,
+    "success": 5,
+    "working": 4,
+    "editing": 3,
+    "thinking": 2,
+    "idle": 1,
+    "sleeping": 0
+  }
+}

@@ -22,12 +22,13 @@
       "state.js",
       "renderer.js",
       "styles.css",
+      "theme/**",
       "package.json"
     ],
     "extraResources": [
       {
-        "from": "../pet/assets/clawd",
-        "to": "pet-assets"
+        "from": "assets/clawd",
+        "to": "assets/clawd"
       }
     ],
     "win": {

@@ -347,12 +347,14 @@ python tools/make_readme_assets.py
 一只 Clawd 趴在桌面角落跟着行情换状态。**默认关闭**，关着时程序行为和原来完全一样。
 
 **架构（纯 Electron 桌宠）**：桌宠本体（状态机/窗口/交互/坐标）**全部在独立 Electron 子应用**（`pet-electron/`）；
-Python 主程序**只发行情事件和菜单设置**（本地 IPC，`127.0.0.1` 一行一 JSON：`{t:'ev',...}` 事件 /
-`{t:'cfg',...}` 设置）。窗口/坐标/DPI/屏幕判定全在 Electron 内同源（screen API，DIP 统一），无跨进程状态/坐标/命中对账。
-状态机与动画规则为本项目独立实现（MIT）。
+Python 主程序**只做事件源**（行情刷新 / 阈值 / 信号 / 市场状态 → `emit`）**和菜单设置下发**（本地 IPC，`127.0.0.1`
+一行一 JSON：`{t:'ev',...}` 事件 / `{t:'cfg',...}` 设置）。**Electron 管**：状态机（优先级/时长/睡眠/DND）、双窗口
+（渲染窗 + 输入窗 hitWin=本体）、拖拽（锚点绝对锁）、极简 / mini 相位机、眼睛跟随、气泡、眩晕、位置记忆、会议隐藏/恢复、
+本地 HTTP 钩子。窗口/坐标/DPI/屏幕判定全在 Electron 内同源（screen API，DIP 统一），无跨进程状态/坐标/命中对账。
+主题（状态→素材映射、坐标、气泡配色、装扮配置）在 `pet-electron/theme/theme.json`。状态机与动画规则为本项目独立实现（MIT）。
 Electron 窗口是 `transparent + frame:false + alwaysOnTop + skipTaskbar + focusable:false` 的**真逐像素透明分层窗口**
 （无白矩形、无黑框、不进任务栏 / ALT-TAB、不抢焦点）。
-命中只算**角色本体包围盒**（身体/手脚/眼睛，来自 `pet/config.py` 的 `hit_boxes`）：working 的电脑/代码窗、问号、金星、
+命中只算**角色本体包围盒**（身体/手脚/眼睛，来自主题配置的 `hitBoxes`）：working 的电脑/代码窗、问号、金星、
 眩晕星、mini 探头外溢、气泡都**点不到、不变手型、不开始拖拽**；只有 wide 命中框（error / notification）才放宽。
 **双窗口模型**：渲染窗永久 `setIgnoreMouseEvents(true)` 只显示；独立的输入窗 hitWin **= 本体包围盒**
 （transparent + setShape，按当前状态/气泡扩展）接收 pointer 事件，经 main 转发；**所有钳制/贴边/展开落点/位置记忆都作用于
@@ -460,11 +462,33 @@ mini-alert / mini-happy / mini-sleep、mini-peek（悬停探头）。鼠标移�
 curl -X POST 127.0.0.1:23333/state -d '{"type":"quote.threshold","message":"⚠️ 茅台跌破 1500","symbol":"sh600519","level":"warn"}'
 ```
 
-**换角色**：把 SVG 放进任意目录，改 `pet/config.py` 的 `theme`（`frames` / `mini` / `idle_animations` / `reactions` /
-`hit_boxes`）或写进 `settings.json` 的 `pet.theme`；打包版素材在 Electron 子应用的 `resources\pet-assets`
-（electron-builder 的 `extraResources` 拷进去的）。仓库自带的 Clawd 素材是原始 SVG（未修改）：呼吸、眨眼、摆臂和各状态的
-小剧场都来自 SVG 内嵌的 `<style>`，桌宠只负责换帧、平移 `#eyes-js` / `#body-js` / `#shadow-js`（眼睛跟随）和量命中矩形。
-详见 `pet/assets/clawd/ASSETS-NOTICE.md`。
+**主题与扩展（换主题 / 装扮）**：主题是**数据驱动**的 —— 状态→素材映射、mini 槽、眼睛坐标/镜像、命中框、气泡配色、
+优先级、最小显示时长、装扮层都在 `pet-electron/theme/theme.json`，素材在 `pet-electron/assets/<主题>/`
+（`*.svg` + `mini/*.svg` + `accessories/`）。**换主题 = 换素材目录 + 换 theme.json，不用改代码**：
+
+- 内置主题：`pet-electron/theme/theme.json` + `pet-electron/assets/clawd/`（打包版在
+  `resources/theme/` 与 `resources/assets/clawd/`）。
+- 外部主题：建一个目录（含 `theme.json` 和 `assets/<name>/`），在 `%LOCALAPPDATA%\Splitflap-quote\settings.json`
+  的 `pet.theme_dir` 写该目录，重启桌宠生效（`pet.theme_id` 记当前主题 id）。
+- **状态→动画映射表**（换主题只换素材与映射，不改状态机逻辑）：
+  - `states.<状态>.file`（状态帧：idle / thinking / working / editing / approval / error / success / sleeping /
+    drowsy / dizzy / drag / yawn / collapse / wake）+ `minDisplaySec`（该状态的最小显示时长）
+  - `priority`（状态优先级，高→低：error 7 > approval 6 > success 5 > working 4 > editing 3 > thinking 2 > idle 1 > sleeping 0）
+  - `mini.states`（mini 槽：idle / enter / enter_sleep / crabwalk / peek / working / alert / happy / sleeping）+ `mini.offsetRatio`
+  - `idleAnimations`（空闲随机：`file` / `sec` / `mirrorOnRight`）；`reactions`（`click_left` / `click_right` / `annoyed` /
+    `double` 的 `files` + `sec`）；`workingTiers`（忙碌分级 `min` + `file`）
+  - `eye`（`ratioX` / `ratioY` / `maxOffset` / `bodyScale` / `shadowShift` / `followStates`）
+  - `hitBoxes`（`default` / `sleeping` / `wide` / `perFile` / `wideFiles` / `sleepingFiles`，SVG 用户坐标）
+  - `bubble`（`bg` / `fg` / `stroke` / `radius` / `padding` / `fontSize` / `lineHeight` / `width` / `maxLines` / `pin`）
+- **装扮 / 配件层（预留扩展点，第一版为空）**：`theme.json` 的 `accessories` 数组；渲染层已有 `#accessories` 挂载点。
+  每项：`{ "id": "cowboy-hat", "file": "accessories/hat.svg", "slot": "head", "x": 0, "y": 0, "scale": 1, "z": 5,
+  "when": { "always": true } | { "states": ["idle","success"] } | { "random": { "chance": 0.1 } } }`。
+  `file` 指向 `assets/<主题>/accessories/` 下的 SVG；`slot` 目前 `body` / `head`（`head` 缩放原点在底部）。
+- 仓库自带的 Clawd 素材是原始 SVG（未修改）：呼吸、眨眼、摆臂和各状态的小剧场都来自 SVG 内嵌的 `<style>`，
+  桌宠只负责换帧、平移 `#eyes-js` / `#body-js` / `#shadow-js`（眼睛跟随）和量命中矩形。详见
+  `pet-electron/assets/clawd/ASSETS-NOTICE.md`。
+
+
 
 ---
 
@@ -511,7 +535,7 @@ curl -X POST 127.0.0.1:23333/state -d '{"type":"quote.threshold","message":"⚠�
 
 桌宠模块的**代码**（`pet/`、`pet-electron/`、`tools/`、主程序里的桌宠钩子）同为 MIT：状态机、窗口、交互、渲染均为独立实现，状态机与动画规则按公开行为与通用设计自行实现。
 
-仓库自带的 **Clawd SVG 素材及其内嵌的动画样式**，角色版权归 Anthropic / 原作者：它们**不在 MIT 范围内**，本项目是非官方粉丝项目，与 Anthropic 无关联、未获其背书。仓库里只放 Clawd，不打包其他角色素材；`tools/strip_svg.py` 剥掉内嵌样式的版本输出到 `pet/assets/clawd-static/`，不覆盖运行时素材。详见 `pet/assets/clawd/ASSETS-NOTICE.md`。
+仓库自带的 **Clawd SVG 素材及其内嵌的动画样式**，角色版权归 Anthropic / 原作者：它们**不在 MIT 范围内**，本项目是非官方粉丝项目，与 Anthropic 无关联、未获其背书。仓库里只放 Clawd，不打包其他角色素材；`tools/strip_svg.py` 剥掉内嵌样式的版本输出到 `pet-electron/assets/clawd-static/`，不覆盖运行时素材。详见 `pet-electron/assets/clawd/ASSETS-NOTICE.md`。
 
 ---
 

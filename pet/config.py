@@ -68,52 +68,10 @@ DEFAULTS = {
                                     "CLOSED": "已收盘，睡觉"}},
         "user.edit": {"state": "editing"},
     },
-    # ---- 角色（换角色只改这里）----
-    "theme": {
-        "dir": str(Path(__file__).with_name("assets") / "clawd"),
-        # 状态 → SVG
-        "frames": {"idle": "clawd-idle-follow.svg", "thinking": "clawd-working-thinking.svg",
-                   "working": "clawd-working-typing.svg", "editing": "clawd-designing.svg",
-                   "approval": "clawd-notification.svg", "error": "clawd-error.svg",
-                   "success": "clawd-happy.svg", "sleeping": "clawd-sleeping.svg",
-                   "drowsy": "clawd-idle-doze.svg", "dizzy": "clawd-dizzy.svg",
-                   "drag": "clawd-react-drag.svg",
-                   # 睡眠过渡：哈欠 / 倒下 / 醒来
-                   "yawn": "clawd-idle-yawn.svg", "collapse": "clawd-collapse-sleep.svg",
-                   "wake": "clawd-wake.svg"},
-        # 空闲动画：空闲时随机挑一个，各有停留时长（秒）
-        "idle_animations": [{"file": "clawd-idle-look.svg", "sec": 6.5},
-                            {"file": "clawd-idle-bubble.svg", "sec": 13.5, "mirror_on_right": True},
-                            {"file": "clawd-idle-reading.svg", "sec": 14.0}],
-        # 点击反应：单击分左右、连点烦了、双击
-        "reactions": {"click_left": {"files": ["clawd-react-left.svg"], "sec": 2.5},
-                      "click_right": {"files": ["clawd-react-right.svg"], "sec": 2.5},
-                      "annoyed": {"files": ["clawd-react-annoyed.svg"], "sec": 3.5},
-                      "double": {"files": ["clawd-react-double.svg", "clawd-react-double-jump.svg"],
-                                 "sec": 3.5}},
-        # 极简贴边：同一尺寸裁切（不缩放）。offset_ratio = 角色被推出屏幕的比例；
-        # peek = 鼠标靠近时探出来（reveal = 探头时只藏这么多）；slide = 平移动画时长。
-        "mini": {"offset_ratio": 0.486, "peek_reveal": 0.12, "peek_sec": 4.0,
-                 "slide_sec": 1.3, "peek_slide_sec": 0.35,
-                 # 吸附态默认「伸手 idle」；只有真发了任务事件才切对应表情
-                 "frames": {"idle": "clawd-mini-idle.svg", "enter": "clawd-mini-enter.svg",
-                            "crabwalk": "clawd-mini-crabwalk.svg",
-                            "peek": "clawd-mini-peek.svg", "working": "clawd-mini-typing.svg",
-                            "alert": "clawd-mini-alert.svg", "happy": "clawd-mini-happy.svg",
-                            "sleeping": "clawd-mini-sleep.svg"}},
-        # 眼睛跟随：偏移量单位是 SVG 用户坐标（viewBox 45x45），不是屏幕像素
-        "eye": {"ratio_x": 0.489, "ratio_y": 0.756, "max_offset": 3.0,
-                "body_scale": 0.33, "shadow_shift": 0.3,
-                "states": ["idle", "drowsy", "mini"]},
-        # 命中只算角色本体（SVG 用户坐标）。default = 身体/手脚/眼睛；
-        # 只有 wideHitboxFiles（error / notification）才放宽成 wide，睡着的用更扁的 sleeping。
-        # working-typing / working-building 的电脑/代码窗不算命中；
-        # 命中不含电脑、问号、金星、眩晕星、探头外溢、气泡 —— 渲染区照常含外溢动画，只是点不到。
-        "hit_boxes": {"default": [-1, 5, 17, 12], "sleeping": [-2, 9, 19, 7], "wide": [-3, 3, 21, 14]},
-        "hit_box_files": {},
-        "wide_hitbox_files": ["clawd-error.svg", "clawd-notification.svg"],
-        "sleeping_hitbox_files": ["clawd-sleeping.svg", "clawd-collapse-sleep.svg"],
-    },
+    # 主题（状态→素材映射、mini 槽、眼睛、命中框、气泡配色、accessories）在
+    # pet-electron/theme/theme.json（Electron 侧读取）；Python 只保留菜单/气泡默认值。
+    "theme_id": "clawd",           # 主题 id（内置主题名；外部主题用 theme_dir）
+    "theme_dir": "",               # 外部主题目录（含 theme.json 与 assets/）；空 = 用内置主题
     "sink_port": 0,                # 旧字段（已废弃，保留设置兼容；Electron 侧用 hook_port）
     "hook_port": 0,                # >0 时 Electron 起本地 HTTP 事件入口（127.0.0.1，POST /state）
 }
