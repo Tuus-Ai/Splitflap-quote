@@ -221,9 +221,17 @@ function trackEyes(t) {
     const k = Math.min(1, d / (WIN_W * 0.6)) * eye.max_offset / d;
     tx = dx * k; ty = dy * k;
   }
-  // mini 静止态：角色半藏在屏幕外，眼睛看向贴边那一侧（贴左看左、贴右看右），
-  // 纵向仍跟随鼠标；探头（角色探出来）后恢复完全跟随鼠标。
-  if (mini && !peek) tx = (mini === 1 ? -1 : 1) * eye.max_offset;
+  // 极简态的眼睛方向：
+  //   - 平移过程中：看移动方向（往左滑看左、往右滑看右）
+  //   - 静止贴边：贴左看右、贴右看左（角色半藏在屏外、朝屏内探头张望）
+  //   - 探头（角色探出来）或展开后：完全跟随鼠标
+  // 纵向始终跟随鼠标；睡着/眩晕/拖拽的优先级在前面已判。
+  if (mini && !peek) {
+    const moving = miniAnim && ['crabwalk', 'slide', 'jump', 'pre', 'enter'].includes(miniPhase);
+    tx = moving
+      ? (Math.sign(miniAnim.x1 - miniAnim.x0) || 1) * eye.max_offset
+      : (mini === 1 ? 1 : -1) * eye.max_offset;
+  }
   pupilF = [pupilF[0] + (tx - pupilF[0]) * EYE_LERP, pupilF[1] + (ty - pupilF[1]) * EYE_LERP];
   pupil = [Math.round(pupilF[0] * 10) / 10, Math.round(pupilF[1] * 10) / 10];
   win.webContents.send('eye', { pupil });
