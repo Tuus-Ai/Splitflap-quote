@@ -67,6 +67,7 @@ let dragCursor0 = null;                 // 按下时光标屏幕坐标（DIP）
 let dragApplied = null;                 // 上次实际应用的 hitWin 位置
 let dragMoved = false;
 let testDragActive = false;   // 测试用合成拖拽：期间忽略真实 hit-win 事件
+let shotN = 0;
 let lastDnd = false;
 let dblUntil = 0;
 let clicks = [];
@@ -408,6 +409,13 @@ function handleMsg(m) {
     else if (m.c === 'move') { setHitPos(m.x, m.y); }
     else if (m.c === 'click') testClick(false);
     else if (m.c === 'double') testClick(true);
+    else if (m.c === 'spin') pet.spin(Date.now() / 1000);
+    else if (m.c === 'shot') {                       // 文档截图（PET_SHOT_DIR 存在才生效）
+      const dir = process.env.PET_SHOT_DIR;
+      if (!dir) return;
+      const p = path.join(dir, 'f' + String(shotN++).padStart(5, '0') + '.png');
+      win.webContents.capturePage().then((img) => fs.writeFileSync(p, img.toPNG())).catch(() => {});
+    }
     else if (m.c === 'status') send({ t: 'status', pos: win.getPosition(),
                                        hit: hitWin ? hitWin.getPosition() : null,
                                        hitBounds: hitWin ? hitWin.getBounds() : null,

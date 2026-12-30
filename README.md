@@ -347,6 +347,9 @@ python tools/make_readme_assets.py
 
 A small Clawd sits in the corner of the desktop and changes state with the market. **Off by default**; with it off the app behaves exactly as before.
 
+![Eye tracking](docs/pet/eye-follow.gif)
+*Eyes follow the mouse: pupils track the cursor on the idle frame, body and ground shadow shift with it*
+
 **Architecture (pure Electron pet)**: the pet itself (state machine / window / interaction / coordinates) lives **entirely
 in a standalone Electron sub-app** (`pet-electron/`); the Python main app only **emits market events** (quote refresh /
 threshold / signal / market state → `emit`) **and pushes menu settings** over local IPC (`127.0.0.1`, newline-delimited
@@ -391,6 +394,9 @@ silences the pet, shows the time remaining while active, restores automatically;
 (brief/detailed/off) and auto-pop alerts. Check states are stored under the `pet` key of `%LOCALAPPDATA%\Splitflap-quote\settings.json`.
 Once minimized to the tray, the tray menu also has "桌宠：显示/隐藏".
 
+![Pet context menu](docs/pet/context-menu.png)
+*Main card right-click → 桌宠 cascade: module, show, mini mode, sleep (DND), meeting mode, bubble mode, auto alerts*
+
 **Position memory**: the pet position (normal or mini) is written to `pet.pet_pos` in settings (logical px) after a
 drag release, a slide, or on exit, and restored on startup (clamped into the primary workArea so it never ends up off-screen).
 
@@ -411,6 +417,9 @@ drag release, a slide, or on exit, and restored on startup (clamped into the pri
 | `market.state` LIVE / `user.edit` | editing |
 | `market.state` CLOSED; or idle 60s → yawn 3s → drowsy 20s → collapse 1.5s | sleeping |
 
+![Sleep and DND](docs/pet/sleep-dnd.gif)
+*Sleep sequence: idle → yawn → doze → collapse → sleeping → wake on click; DND sleeps immediately and wakes on DND off*
+
 - **Sleep sequence (idle → yawn → doze → collapse → sleep)**: idle 60s → yawn 3s → drowsy 20s → collapse 1.5s → sleeping; waking (click / press-to-drag / a non-DND event) plays wake 1.5s.
 - **Asleep ignores mouse activity**: while sleeping (and during yawn / drowsy / collapse) mouse movement and hover **never wake or interrupt it**, and the eyes stop following; **only a click / press (drag start) or a non-DND event** wakes it, playing wake 1.5s — dragging and eye tracking resume after that.
 - **Market close = sleeping**: `market.state` CLOSED goes straight to sleeping (no yawn sequence), so when parked in mini after the close it shows mini-sleep — **no wave, no hover peek** (peek does not trigger); a click wakes it. **DND (do not disturb)**: skips yawn/dozing, goes straight to sleeping (mini uses mini-enter-sleep and rests at mini-sleep) and **blocks events**; turning DND off plays wake 1.5s.
@@ -427,6 +436,9 @@ State diagram (simplified):
 - **Idle animations**: the base idle frame sits for 10s, then a random idle animation plays (look 6.5s / bubble 13.5s / reading 14s) and it returns to the base frame — only the picture changes; the bubble frame is mirrored when the pet sits on the right half of the screen.
 - **While the mouse moves**: the eyes keep tracking and **no automatic expression changes happen** (random idle / eggs / dozing don't start; a playing random idle is interrupted back to follow); they resume 1.2s after the mouse stops (except while asleep / dozing: no tracking, no wake).
 
+![State changes](docs/pet/states.gif)
+*Market events drive the state: thinking → working → editing → approval → success → error → sleeping (by priority and minimum display time)*
+
 **Interaction**: a single click plays click-left / click-right (depending on which half you hit) and toggles the bubble;
 three clicks within 1.5s make it annoyed; a double click plays `double` (question mark); dragging switches to
 `react-drag` (squinting `> <` with a dangling leg) — **when the cursor stops for 1.2s the frame falls back to idle** and
@@ -436,6 +448,12 @@ unchanged, with a 7s cooldown). The eyes follow the mouse (offsets are in SVG us
 ground shadow following at 0.33 / 0.3); breathing and blinking come from the SVG's own animation. Hovering shows the grab
 cursor, pressing shows grabbing; while asleep a click wakes it (with the wake animation) and shows the "已收盘，睡觉" bubble.
 
+![Dragging](docs/pet/drag.gif)
+*Dragging: squinting `> <` with a dangling leg; the window locks to the cursor, no clamping mid-drag, clamped to the primary workArea on release*
+
+![Dizzy](docs/pet/dizzy.gif)
+*Five full turns within 3 seconds → dizzy for 5.5s (spiral eyes and stars); the logical state is unchanged*
+
 **Bubble**: hidden by default — state changes only update the text. Click the pet to show the current bubble; clicking
 again, clicking outside the bubble and the pet, or 4 seconds without interaction hides it. The pin 📌 at the right end
 of the bubble pins it (no auto-hide; the content still updates on state changes); click again to unpin. Important alerts
@@ -444,6 +462,9 @@ of the bubble pins it (no auto-hide; the content still updates on state changes)
 two lines): long text is truncated with … instead of squeezing into a thin strip. **It appears below the pet with a white
 background and dark text**, 6px corners, a very faint thin outline, a small tail pointing up at the pet, and clearance for
 the pin on the right.
+
+![Bubble](docs/pet/idle-bubble.gif)
+*Click the pet to show the current bubble (📌 pins it); click again or 4 seconds of inactivity hides it*
 
 **Rendering vs. hit-testing are separate**: the render region is the whole transparent window, so overflowing animation
 (question marks, stars, accessories, the peek wave) is **not clipped**; the hit rectangle is the **character body box**
@@ -464,6 +485,12 @@ Moving the mouse near the snapped position makes the pet **peek out** with a wav
 **In the snapped state only a left-click works**: it cannot be dragged and has no right-click; clicking it unlocks mini
 and **hops out in one quick jump** (0.3s) to the position it had before mini — **the landing spot is force-clamped inside
 the screen with a margin**.
+
+![Mini snap](docs/pet/mini-snap.gif)
+*Turning on mini mode: crabwalk to the nearest edge → parabola jump off-screen → mini-enter → parked mini-idle*
+
+![Mini peek](docs/pet/mini-wave.gif)
+*Hovering the parked pet: peek out with a wave and blink, retract when the cursor leaves (no wave / peek while asleep or DND)*
 
 **Events**: quote refreshes, threshold crossings, trend-signal flips and market-state changes emit internal events that the pet subscribes to:
 
