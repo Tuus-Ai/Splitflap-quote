@@ -388,7 +388,7 @@ faces the screen center**), retracting when the cursor leaves. Mirrored on the l
 - **Toggle**: main card right-click → 桌宠 cascade (module / show / mini / sleep / meeting / bubble / auto alerts).
 
 ![Pet menu](docs/pet/context-menu.png)
-*Main card right-click → 桌宠 cascade*
+*Main card right-click → 桌宠 cascade (on the real desktop wallpaper)*
 
 ### Implementation & extensions
 
