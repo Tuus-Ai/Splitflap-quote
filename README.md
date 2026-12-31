@@ -44,11 +44,18 @@
 
 ## Quick start
 
-[**Download the latest release**](https://github.com/Tuus-Ai/Splitflap-quote/releases/latest) → grab `Splitflap-quoteV2.0.exe` (about 31 MB) and double-click it. No Python needed.
+[**Download the latest release**](https://github.com/Tuus-Ai/Splitflap-quote/releases/latest) → put **both** attachments in the **same folder**:
+
+- `Splitflap-quoteV2.0.exe` (about 31 MB) — the main app, double-click to run
+- `Splitflap-quote-pet-electron-v2.1.0-pet.zip` → extract to a `pet-electron/` folder (**the pet needs it**; without it the pet cannot start)
+
+No Python needed. **The pet is off by default**: open the app, right-click the card → 桌宠 → tick 「桌宠模块」.
 
 Requirements: **Windows 10 / 11** (64-bit).
 
 > **The first launch shows a SmartScreen "unknown publisher" warning** — the exe is not code-signed (personal project), choose **More info → Run anyway**.
+
+> **Pet not showing up?** Usually the `pet-electron` folder is missing, or 桌宠模块 is not ticked. If it is ticked and still nothing appears, the right-click → 桌宠 menu gains a **「⚠ 桌宠没启动，点这里看原因」** entry that tells you what is missing.
 
 ---
 

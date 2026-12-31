@@ -33,6 +33,7 @@ class PetClient:
         self._proc = None
         self._running = True
         self._drag_on = False                 # Electron 通知的拖拽状态（钉光标用）
+        self.error = ""              # 启动失败原因（主程序据此提示用户）
         self._spawn_electron()
         threading.Thread(target=self._recv_loop, daemon=True).start()
         threading.Thread(target=self._pin_loop, daemon=True).start()
@@ -42,7 +43,12 @@ class PetClient:
         if getattr(sys, "frozen", False):
             base = Path(sys.executable).resolve().parent
             exe = base / "pet-electron" / "SplitflapPet.exe"
-            return (str(exe), None) if exe.exists() else (None, None)
+            if not exe.exists():
+                self.error = (f"没找到桌宠子应用：{exe}\n"
+                              "请把 Release 里的 pet-electron.zip 解压到 exe 同级目录"
+                              "（解压后是一个名为 pet-electron 的文件夹）。")
+                return (None, None)
+            return (str(exe), None)
         root = Path(__file__).resolve().parents[1]
         exe = root / "pet-electron" / "node_modules" / "electron" / "dist" / "electron.exe"
         return (str(exe), str(root / "pet-electron")) if exe.exists() else (None, None)

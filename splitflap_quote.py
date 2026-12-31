@@ -1710,6 +1710,28 @@ class QuoteWidget:
         self._sig = SignalWatch()
         self._pet = PetClient(self._pet_cfg,
                               on_cfg_set=lambda k, v: self.root.after(0, lambda: self._on_pet_cfg_set(k, v)))
+        if self._pet.error:
+            self._pet_error(self._pet.error)
+
+    def _pet_ok(self) -> bool:
+        """桌宠子应用是否真的在跑（enabled 且进程活着）。"""
+        if self._pet is None:
+            return False
+        proc = getattr(self._pet, "_proc", None)
+        return proc is not None and proc.poll() is None
+
+    def _pet_diagnose(self):
+        """「桌宠没启动」诊断：说清楚缺什么、去哪开。"""
+        import tkinter.messagebox as mb
+        err = getattr(self._pet, "error", "") if self._pet else ""
+        if not err:
+            err = "桌宠子应用启动后立刻退出了。\n可以试：把 pet-electron 文件夹整个删掉重新解压一遍。"
+        mb.showwarning("桌宠没启动", err + "\n\n桌宠默认关闭，需要在右键菜单里勾上「桌宠模块」。")
+
+    def _pet_error(self, msg: str):
+        """桌宠起不来：弹提示（否则用户只看到「什么都没发生」）。"""
+        import tkinter.messagebox as mb
+        self.root.after(300, lambda: mb.showwarning("桌宠没能启动", msg))
 
     def _pet_stop(self):
         self._pet.close()
@@ -1965,6 +1987,9 @@ class QuoteWidget:
         pm = tk.Menu(m, tearoff=0, bg=PANEL, fg=TEXT, activebackground=LINE,
                      activeforeground=TEXT, selectcolor=TEXT)
         pm.add_checkbutton(label="桌宠模块", variable=self._v_pet, command=self._on_pet_menu)
+        if self._pet_cfg["enabled"] and not self._pet_ok():
+            # 勾了但没起来（多半是缺 pet-electron 目录）→ 菜单里直接给提示
+            pm.add_command(label="⚠ 桌宠没启动，点这里看原因", command=self._pet_diagnose)
         pm.add_checkbutton(label="显示桌宠", variable=self._v_pet_vis, command=self._on_pet_menu)
         # 桌宠级联菜单：极简模式 → 休眠（免打扰） → 会议模式
         pm.add_checkbutton(label="极简模式", variable=self._v_mini, command=self._on_pet_menu)

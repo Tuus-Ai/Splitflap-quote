@@ -44,11 +44,18 @@
 
 ## 快速开始
 
-[**前往 Releases 下载最新版**](https://github.com/Tuus-Ai/Splitflap-quote/releases/latest) → 下载附件 `Splitflap-quoteV2.0.exe`（约 31 MB），双击运行。不需要装 Python。
+[**前往 Releases 下载最新版**](https://github.com/Tuus-Ai/Splitflap-quote/releases/latest) → 下载两个附件放在**同一目录**：
+
+- `Splitflap-quoteV2.0.exe`（约 31 MB）—— 主程序，双击运行
+- `Splitflap-quote-pet-electron-v2.1.0-pet.zip` → 解压得到 `pet-electron/` 文件夹（**桌宠需要它**，否则桌宠起不来）
+
+不需要装 Python。**桌宠默认关闭**：打开后右键卡片 →「桌宠」→ 勾选「桌宠模块」。
 
 系统要求：**Windows 10 / 11**（64 位）。
 
 > **首次运行会弹 SmartScreen「未知发布者」** —— exe 未做代码签名（个人项目），点 **更多信息 → 仍要运行** 即可。
+
+> **桌宠没出现？** 多半是缺 `pet-electron` 文件夹或没勾「桌宠模块」。勾了「桌宠模块」仍没出现时，右键 →「桌宠」里会多出一项 **「⚠ 桌宠没启动，点这里看原因」**，点它看具体提示。
 
 ---
 

@@ -7,11 +7,11 @@ const path = require('path');
 
 const REMOVE = [
   'ffmpeg.dll',          // 媒体解码：桌宠只有 SVG，不播音视频
-  'dxcompiler.dll',      // D3D12 着色器编译（仅 WebGPU/Dawn 用），桌宠走 ANGLE D3D11
   'electron_wer.dll',    // 崩溃上报
   'chrome_100_percent.pak',  // Chrome 浏览器 UI 资源（Electron 不用）
   'chrome_200_percent.pak',
 ];
+// 保留 dxcompiler.dll：部分机器的 GPU 进程初始化会找它，删了在别的电脑上可能起不来。
 // 保留：vulkan-1.dll / vk_swiftshader.dll（软件渲染回退，显卡异常时仍能显示）、
 //        d3dcompiler_47.dll（ANGLE D3D11 需要）、resources.pak / icudtl.dat。
 
