@@ -64,6 +64,7 @@ DEFAULTS = {
     },
     # 主题（状态→素材映射、mini 槽、眼睛、命中框、气泡配色、accessories）在
     # pet-electron/theme/theme.json（Electron 侧读取）；Python 只保留菜单/气泡默认值。
+    "safe_window": False,          # 安全模式：桌宠用不透明窗口（有些显卡/显卡驱动不支持透明窗口时用）
     "theme_id": "clawd",           # 主题 id（内置主题名；外部主题用 theme_dir）
     "theme_dir": "",               # 外部主题目录（含 theme.json 与 assets/）；空 = 用内置主题
     "hook_port": 0,                # >0 时 Electron 起本地 HTTP 事件入口（127.0.0.1，POST /state）
@@ -79,6 +80,22 @@ def _merge(base: dict, over: dict) -> dict:
     return base
 
 
+def _clean_pos(v):
+    """位置记忆兼容：只接受两个数字（老版本 / 损坏的 state → None）。"""
+    if isinstance(v, (list, tuple)) and len(v) == 2:
+        try:
+            x, y = float(v[0]), float(v[1])
+            if x == x and y == y:          # 非 NaN
+                return [int(round(x)), int(round(y))]
+        except (TypeError, ValueError):
+            pass
+    if isinstance(v, dict) and "x" in v and "y" in v:
+        return _clean_pos([v.get("x"), v.get("y")])
+    return None
+
+
 def load(overrides: dict | None = None) -> dict:
     """DEFAULTS 的深拷贝，叠上 overrides（通常是 settings.json["pet"]）。"""
-    return _merge(copy.deepcopy(DEFAULTS), overrides or {})
+    d = _merge(copy.deepcopy(DEFAULTS), overrides or {})
+    d["pet_pos"] = _clean_pos(d.get("pet_pos"))
+    return d

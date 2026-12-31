@@ -57,6 +57,20 @@ Requirements: **Windows 10 / 11** (64-bit).
 
 > **Pet not showing up?** Usually the `pet-electron` folder is missing, 桌宠模块 is not ticked, or 显示桌宠 got clicked off (it is a checkbox, ticked by default). The right-click → 桌宠 menu then shows a **「⚠ 桌宠没启动…」/「⚠ 桌宠被藏起来了…」** diagnostic entry that explains why and offers a one-click restore + recenter.
 
+<details>
+<summary><b>Pet not visible / won't start — troubleshooting</b></summary>
+
+1. **Run the diagnostic**: right-click the card → 桌宠 →「⚠ 桌宠没启动… / ⚠ 桌宠被藏起来了…」 lists the reason (missing folder / show unchecked / meeting mode / off-screen position / missing assets) and offers a one-click restore + recenter.
+2. **Read the log**: `%LOCALAPPDATA%\Splitflap-quote\pet.log` (rewritten every pet start). Its first lines are a self-check: window position/size, visible, opaque fallback, screen workArea and DPI scale, display count, IPC port and whether it connected, assets directory existence. Exceptions are written here too — nothing fails silently.
+3. **Reset position memory**: delete the `pet.pet_pos` entry (or the whole `pet` block) in `%LOCALAPPDATA%\Splitflap-quote\settings.json`. Invalid / off-screen saved positions are also reset to the center automatically.
+4. **Start with `--debug`**: `Splitflap-quoteV2.0.exe --debug` (from source: `python splitflap_quote.py --debug`) turns on the pet's `--trace`, writing renderer logs to `%TEMP%\pet_electron.log`.
+5. **Safe mode (opaque window)**: if the GPU/driver doesn't support per-pixel transparent windows, right-click → 桌宠 →「安全模式（不透明窗口）」 (or `"safe_window": true` in `settings.json`, or env `PET_SAFE_WINDOW=1`) — the pet then renders in an opaque dark box.
+6. **Automatic fallback**: a crashed renderer reloads itself; repeated failures or a window that keeps reporting invisible switches to the opaque window with a notice (logged in `pet.log`), so it never just leaves a process running with no window.
+7. **Antivirus / permissions**: whitelist the `pet-electron` folder (some suites block child processes or layered windows); after closing the pet delete `%LOCALAPPDATA%\Splitflap-quote\pet.port` (stale port file) and re-extract `pet-electron.zip` next to the exe.
+8. **Multi-monitor / scaling**: the pet uses the primary display workArea only; 125% / 150% scaling is supported (all coordinates are DIP). Out-of-bounds positions are pulled into the primary screen and reset.
+
+</details>
+
 ---
 
 ## Features

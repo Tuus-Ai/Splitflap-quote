@@ -33,6 +33,7 @@ def mk_stub():
     s._v_dnd = tk.BooleanVar(s.root, False)
     s._v_meeting = tk.BooleanVar(s.root, False)
     s._v_mini = tk.BooleanVar(s.root, False)
+    s._v_safe = tk.BooleanVar(s.root, False)
     s._pet_cfg = pet_config.load({"enabled": False})
     s._pet = types.SimpleNamespace(hide=lambda: None, show=lambda: None, set_input=lambda on: None,
                                    set_cfg=lambda cfg: None, set_topmost=lambda on: None)

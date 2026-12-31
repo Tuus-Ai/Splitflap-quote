@@ -69,6 +69,8 @@ class PetClient:
             cmd += ["--theme-dir", str(tdir)]
         if os.environ.get("PET_TRACE"):
             cmd.append("--trace")
+        if (self.cfg or {}).get("safe_window"):
+            cmd.append("--safe-window")
         si = None
         flags = 0
         if os.name == "nt":
@@ -131,6 +133,8 @@ class PetClient:
                     self.mini = 1 if msg.get("mini") else 0
                 elif k == "cfg_set" and self.on_cfg_set is not None:
                     self.on_cfg_set(msg.get("key"), msg.get("value"))
+                elif k == "notice" and self.on_cfg_set is not None:
+                    self.on_cfg_set("notice", msg.get("text") or "")
                 elif k == "drag":
                     self._drag_on = bool(msg.get("on"))
                 elif k == "status":

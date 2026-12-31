@@ -13,29 +13,59 @@ const fs = require('fs');
 const path = require('path');
 const { CFG, PetState, SpinWatch, M } = require('./state');
 
-process.on('uncaughtException', (e) => { console.log('UNCAUGHT', e && e.stack || e); });
-app.disableHardwareAcceleration();
-app.commandLine.appendSwitch('disable-gpu');
-app.commandLine.appendSwitch('in-process-gpu');
-
 function arg(name, def) {
   const i = process.argv.indexOf(name);
   return i >= 0 ? process.argv[i + 1] : def;
 }
 const IPC_PORT = parseInt(arg('--ipc-port', '0'), 10);
 const PARENT_PID = parseInt(arg('--parent-pid', '0'), 10);
-// 主题配置（states/mini/eye/hitBoxes/bubble/accessories）与素材目录
+const TRACE = process.argv.includes('--trace') || process.argv.includes('--debug') || !!process.env.PET_TRACE;
+
+// ---- 启动日志：%LOCALAPPDATA%\Splitflap-quote\pet.log（每次启动重写，排查用） ----
+function logPath() {
+  const base = process.env.LOCALAPPDATA || (app && app.getPath ? app.getPath('userData') : '.');
+  return path.join(base, 'Splitflap-quote', 'pet.log');
+}
+let _logFresh = false;
+function logLine(...parts) {
+  const msg = parts.map((x) => (typeof x === 'string' ? x : JSON.stringify(x))).join(' ');
+  try {
+    const p = logPath();
+    fs.mkdirSync(path.dirname(p), { recursive: true });
+    if (!_logFresh) { _logFresh = true; fs.writeFileSync(p, ''); }
+    fs.appendFileSync(p, new Date().toISOString() + ' ' + msg + '\n');
+  } catch (e) {}
+  if (TRACE) console.log(msg);
+}
+process.on('uncaughtException', (e) => { logLine('UNCAUGHT ' + (e && e.stack || e)); });
+process.on('unhandledRejection', (e) => { logLine('UNHANDLED ' + (e && e.stack || e)); });
+app.disableHardwareAcceleration();
+app.commandLine.appendSwitch('disable-gpu');
+app.commandLine.appendSwitch('in-process-gpu');
+const SAFE_WINDOW = process.argv.includes('--safe-window') || process.env.PET_SAFE_WINDOW === '1';
+
 // 主题：状态→素材映射、mini 槽、眼睛、命中框、气泡配色、accessories、优先级。
 // 换主题 = 换 theme.json + 素材目录：设置 pet.theme_dir 指向外部主题目录（含 theme.json 与
 // assets/<主题>/），或改内置 pet-electron/theme/ + pet-electron/assets/。重启桌宠生效。
 const THEME_DIR = arg('--theme-dir', '');
-const THEME = THEME_DIR ? require(path.join(THEME_DIR, 'theme.json')) : require('./theme/theme.json');
-const ASSETS_DIR = THEME_DIR
+let themeExternal = false;
+function loadTheme() {
+  if (THEME_DIR) {
+    try {
+      const t = require(path.join(THEME_DIR, 'theme.json'));
+      themeExternal = true;
+      return t;
+    } catch (e) {
+      logLine('theme_dir 加载失败 ' + THEME_DIR + ': ' + (e && e.message) + ' → 回退内置主题');
+    }
+  }
+  return require('./theme/theme.json');
+}
+const THEME = loadTheme();
+const ASSETS_DIR = themeExternal
   ? path.join(THEME_DIR, String(THEME.assets || 'assets/clawd').split('/').pop())
   : (app.isPackaged ? path.join(process.resourcesPath, String(THEME.assets || 'assets/clawd'))
                     : path.join(__dirname, String(THEME.assets || 'assets/clawd')));
-
-const TRACE = process.argv.includes('--trace');
 const WIN_W = 336, WIN_H = 256;
 const HIT_PAD = 0;
 const EYE_LERP = 0.5;
@@ -398,6 +428,7 @@ function handleMsg(m) {
     if (CFG.mini_mode && !mini) enterMini(null, true);
     else if (!CFG.mini_mode && mini) exitMini(false);
     if (!restored && CFG.pet_pos) restorePos();    // 等 hitRectClient 就绪，restorePos 内再置 restored
+    selfCheck('cfg');
   } else if (m.t === 'ctrl') {
     if (m.c === 'show') { win.show(); showHitWin(); }
     else if (m.c === 'hide') { win.hide(); hideHitWin(); }
@@ -421,6 +452,8 @@ function handleMsg(m) {
     else if (m.c === 'click') testClick(false);
     else if (m.c === 'tap') testClick(false, m.x, m.y);
     else if (m.c === 'drag-on') { pet.dragging = true; lastMoveT = Date.now() / 1000; }
+    else if (m.c === 'opaque') switchToOpaque('test');
+    else if (m.c === 'fail-render') onRenderFailure('test');
     else if (m.c === 'drag-off') { pet.dragging = false; }
     else if (m.c === 'double') testClick(true);
     else if (m.c === 'spin') pet.spin(Date.now() / 1000);
@@ -456,7 +489,7 @@ function handleMsg(m) {
                                        hitVisible: hitWin ? hitWin.isVisible() : false,
                                        rect: hitRectClient,
                                        art: artNow, mini, phase: miniPhase,
-                                       renderedArt,
+                                       renderedArt, opaque: opaqueWindow,
                                        state: pet.state, bubble: pet.bubble,
                                        bubble_visible: pet.bubble_visible, pinned: pet.pinned,
                                        dragging: pet.dragging, pupil,
@@ -486,31 +519,82 @@ function handleMsg(m) {
   }
 }
 
+// ---- 启动自检：写 pet.log（位置/尺寸/可见/透明/屏幕/DPI/端口/连接）----
+let lastSelfCheck = 0;
+function selfCheck(stage) {
+  try {
+    const d = screen.getPrimaryDisplay();
+    const wb = win && !win.isDestroyed() ? win.getBounds() : null;
+    logLine('[selfcheck ' + stage + ']',
+      'win=' + JSON.stringify(wb),
+      'visible=' + (wb ? win.isVisible() : false),
+      'opaque=' + opaqueWindow,
+      'hit=' + JSON.stringify(hitWin && !hitWin.isDestroyed() ? hitWin.getBounds() : null),
+      'screen=' + JSON.stringify(d.bounds),
+      'work=' + JSON.stringify(d.workArea),
+      'scale=' + d.scaleFactor,
+      'displays=' + screen.getAllDisplays().length,
+      'ipcPort=' + IPC_PORT,
+      'connected=' + !!sock,
+      'assets=' + ASSETS_DIR,
+      'theme=' + (themeExternal ? 'external' : 'builtin'));
+  } catch (e) { logLine('[selfcheck] err ' + (e && e.message)); }
+}
+
+function validPetPos(p) {
+  if (!Array.isArray(p) || p.length !== 2) return false;
+  const x = Number(p[0]), y = Number(p[1]);
+  if (!Number.isFinite(x) || !Number.isFinite(y)) return false;
+  const wa = primaryWork();
+  const [w, h] = hitSize();
+  const cx = x + w / 2, cy = y + h / 2;       // 中心点必须在主屏 workArea 内（分辨率 / 多屏变化 → 失效）
+  return cx >= wa.x && cx <= wa.x + wa.width && cy >= wa.y && cy <= wa.y + wa.height;
+}
+function centerHitPos() {
+  const wa = primaryWork();
+  const [w, h] = hitSize();
+  return { x: Math.round(wa.x + (wa.width - w) / 2), y: Math.round(wa.y + (wa.height - h) / 2) };
+}
 function restorePos() {
   if (!hitRectClient) return;            // 等命中框就绪
-  const cp = clampHit(CFG.pet_pos[0], CFG.pet_pos[1]);
-  setHitPos(cp.x, cp.y);
+  if (validPetPos(CFG.pet_pos)) {
+    const cp = clampHit(CFG.pet_pos[0], CFG.pet_pos[1]);
+    setHitPos(cp.x, cp.y);
+  } else {
+    if (CFG.pet_pos) logLine('[pos] 记忆位置无效/越界，重置为居中: ' + JSON.stringify(CFG.pet_pos));
+    const c = centerHitPos();
+    setHitPos(c.x, c.y);
+    savedPos = [c.x, c.y];
+    cfgSet('pet_pos', [c.x, c.y]);
+  }
   restored = true;
 }
 
 function connect() {
   if (!IPC_PORT) return;
+  let fails = 0, logged = false;
   const retry = () => {
     const s = net.connect(IPC_PORT, '127.0.0.1', () => {
       sock = s;
+      fails = 0;
+      if (!logged) { logged = true; logLine('[ipc] connected port=' + IPC_PORT); }
       s.on('data', (d) => {
         buf += d.toString('utf8');
         let i;
         while ((i = buf.indexOf('\n')) >= 0) {
           const line = buf.slice(0, i);
           buf = buf.slice(i + 1);
-          try { handleMsg(JSON.parse(line)); } catch (e) { console.log('MSGH ERR', e && e.stack || e); }
+          try { handleMsg(JSON.parse(line)); } catch (e) { logLine('MSGH ERR ' + (e && e.stack || e)); }
         }
       });
       s.on('close', () => { sock = null; setTimeout(retry, 1000); });
       send({ t: 'hello' });
     });
-    s.on('error', () => setTimeout(retry, 1000));
+    s.on('error', () => {
+      fails++;
+      if (fails === 1 || fails % 30 === 0) logLine('[ipc] 连不上主程序端口 ' + IPC_PORT + '（第 ' + fails + ' 次），继续重试；窗口照常显示');
+      setTimeout(retry, 1000);
+    });
   };
   retry();
 }
@@ -521,6 +605,28 @@ function parentAlive() {
 }
 
 // ---- 窗口 ----
+// 内置占位角色：素材目录缺失时兜底，窗口不空白（棕色小方块 + 两只眼睛）
+const FALLBACK_SVG = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="-15 -25 45 45" width="500" height="500">
+<g id="body-js"><rect x="2" y="6" width="11" height="7" fill="#DE886D"/>
+<rect x="-1.5" y="9" width="3" height="2" fill="#DE886D"/><rect x="13.5" y="9" width="2" height="2" fill="#DE886D"/>
+<g id="eyes-js" fill="#000"><rect x="4" y="8" width="1" height="2"/><rect x="10" y="8" width="1" height="2"/></g></g>
+<g fill="#DE886D"><rect x="3" y="13" width="1" height="3"/><rect x="5" y="13" width="1" height="3"/><rect x="9" y="13" width="1" height="3"/><rect x="11" y="13" width="1" height="3"/></g>
+<g id="shadow-js"><rect x="3" y="16" width="9" height="1" fill="#000" opacity="0.4"/></g></svg>`;
+
+function themeTemplateIds() {
+  const out = new Set();
+  const add = (f) => { if (f) out.add(String(f).replace(/\.svg$/, '').replace(/\//g, '-')); };
+  const th = THEME || {};
+  for (const st of Object.values(th.states || {})) add(st && st.file);
+  for (const st of Object.values((th.mini || {}).states || {})) add(st && st.file);
+  for (const a of th.idleAnimations || []) add(a && a.file);
+  for (const r of Object.values(th.reactions || {})) for (const f of (r && r.files) || []) add(f);
+  for (const t of th.workingTiers || []) add(t && t.file);
+  for (const a of th.accessories || []) add(a && a.file);
+  return [...out];
+}
+
+let assetsWarned = false;
 function buildHtml() {
   // 素材：主题根目录的 *.svg + mini/ 子目录（层级与主题配置里的路径一致）
   const tpl = [];
@@ -537,7 +643,21 @@ function buildHtml() {
       tpl.push(`<template id="sv-${id}">${svg}</template>`);
     }
   };
-  walk(ASSETS_DIR, '');
+  let assetsDir = ASSETS_DIR;
+  if (!fs.existsSync(assetsDir)) {
+    const alt = path.join(__dirname, 'assets', 'clawd');      // dev / 兜底
+    logLine('[assets] 素材目录缺失: ' + assetsDir + (fs.existsSync(alt) ? ' → 尝试 ' + alt : ''));
+    assetsDir = fs.existsSync(alt) ? alt : '';
+  }
+  if (assetsDir) walk(assetsDir, '');
+  if (!tpl.length) {
+    logLine('[assets] 没找到任何 SVG → 使用内置占位图形（窗口不空白）');
+    if (!assetsWarned) {
+      assetsWarned = true;
+      notice('桌宠素材缺失：' + ASSETS_DIR + '\n已用占位图形显示。请把 pet-electron.zip 完整解压到 exe 同目录（或检查 resources/assets/clawd）。');
+    }
+    for (const id of themeTemplateIds()) tpl.push(`<template id="sv-${id}">${FALLBACK_SVG}</template>`);
+  }
   const css = fs.readFileSync(path.join(__dirname, 'styles.css'), 'utf8');
   const js = fs.readFileSync(path.join(__dirname, 'renderer.js'), 'utf8');
   return `<!doctype html><html><head><meta charset="utf-8"><style>${css}</style></head>
@@ -546,6 +666,12 @@ function buildHtml() {
 <div id="bubble"><div class="body" id="bubble-body"></div><div class="pin" id="bubble-pin">📌</div></div>
 ${tpl.join('\n')}
 <script>${js}</script></body></html>`;
+}
+
+// 给主程序/用户的一个轻量提示通道（Python 收到后弹提示框）
+function notice(text) {
+  logLine('[notice] ' + text);
+  send({ t: 'notice', text });
 }
 
 const HIT_HTML = `<!doctype html><html><head><meta charset="utf-8">
@@ -594,10 +720,14 @@ function pushCfgToRenderer() {
     accessories: CFG.theme.accessories || [],
   });
 }
+let renderFailures = 0;
+let opaqueWindow = SAFE_WINDOW;     // 不透明兜底（--safe-window / 渲染异常时自动降级）
+
 function createRender(x, y) {
   win = new BrowserWindow({
     width: WIN_W, height: WIN_H, x, y,
-    transparent: true, frame: false, alwaysOnTop: true, skipTaskbar: true,
+    transparent: !opaqueWindow, backgroundColor: opaqueWindow ? '#1b1f27' : '#00000000',
+    frame: false, alwaysOnTop: true, skipTaskbar: true,
     focusable: false, resizable: false, movable: false, hasShadow: false,
     fullscreenable: false, enableLargerThanScreen: true,
     webPreferences: { nodeIntegration: true, contextIsolation: false, backgroundThrottling: false },
@@ -606,12 +736,56 @@ function createRender(x, y) {
   win.setIgnoreMouseEvents(true);
   win.loadURL('data:text/html;charset=utf-8,' + encodeURIComponent(buildHtml()));
   win.webContents.on('did-finish-load', pushCfgToRenderer);
-  if (TRACE) win.webContents.on('console-message', (e, level, msg) => console.log('RENDER', msg));
-  win.on('closed', () => { win = null; app.quit(); });
+  if (TRACE) win.webContents.on('console-message', (e, level, msg) => logLine('RENDER ' + msg));
+  win.webContents.on('render-process-gone', (e, details) => {
+    logLine('[render-process-gone] ' + JSON.stringify(details));
+    onRenderFailure('renderer gone: ' + (details && details.reason));
+  });
+  win.webContents.on('did-fail-load', (e, code, desc) => {
+    logLine('[did-fail-load] ' + code + ' ' + desc);
+    onRenderFailure('did-fail-load ' + code);
+  });
+  win.on('unresponsive', () => logLine('[unresponsive] renderer unresponsive'));
+  win.on('closed', () => {
+    if (recreatingWin) { recreatingWin = false; return; }   // 我们自己在重建窗口（兜底切换）→ 不退出
+    win = null; app.quit();
+  });
+  logLine('[render] created ' + JSON.stringify(win.getBounds()) + ' opaque=' + opaqueWindow + ' visible=' + win.isVisible());
+}
+
+function onRenderFailure(reason) {
+  renderFailures++;
+  logLine('[render-fail #' + renderFailures + '] ' + reason);
+  if (renderFailures > 4) { logLine('[render-fail] 多次失败，放弃重建'); return; }
+  // 第一次先 reload 透明窗口；再失败就降级成不透明窗口（有些驱动不支持透明分层窗口）
+  if (renderFailures >= 2) { setTimeout(() => switchToOpaque(reason), 300); return; }
+  setTimeout(() => {
+    if (!win || win.isDestroyed()) return;
+    try { win.webContents.reload(); } catch (e) {}
+  }, 500);
+}
+
+let recreatingWin = false;
+function switchToOpaque(reason) {
+  if (opaqueWindow) { logLine('[fallback] 已经是不透明窗口，跳过'); return; }
+  logLine('[fallback] 渲染异常，降级为不透明窗口: ' + reason);
+  opaqueWindow = true;
+  const b = win ? win.getBounds() : { x: 200, y: 200 };
+  recreatingWin = true;
+  try { if (win) win.destroy(); } catch (e) {}
+  win = null;
+  createRender(b.x, b.y);
+  win.show();
+  if (!(CFG.meeting || !CFG.visible)) showHitWin();
+  notice('桌宠渲染异常（' + reason + '），已切换为不透明窗口继续显示。\n如果频繁出现，可在右键 → 桌宠菜单里点诊断，或删除 %LOCALAPPDATA%\\Splitflap-quote\\settings.json 的 pet.pet_pos 后重试。');
 }
 
 function createWindows() {
-  createRender(200, 200);
+  // 初始位置：主屏 workArea 居中（位置记忆由 restorePos 覆盖）
+  const wa = primaryWork();
+  const x0 = Math.round(wa.x + (wa.width - WIN_W) / 2);
+  const y0 = Math.round(wa.y + (wa.height - WIN_H) / 2);
+  createRender(x0, y0);
   hitWin = new BrowserWindow({
     width: 100, height: 80, x: 260, y: 260,
     transparent: true, frame: false, alwaysOnTop: true, skipTaskbar: true,
@@ -892,8 +1066,27 @@ function ensureHook(port) {
 
 app.whenReady().then(() => {
   createWindows();
+  win.show();                       // 建好先显示（IPC 还没连上/连不上也要看得到桌宠）
+  selfCheck('ready');
   connect();
   ensureHook(CFG.hook_port);
+  // 可见性看门狗：应该显示却看不到 → 重新 show；两次还不行 → 降级不透明窗口
+  let visTries = 0;
+  setTimeout(() => selfCheck('ready+2s'), 2000);
+  const visWatch = setInterval(() => {
+    if (!win || win.isDestroyed()) return;
+    if (CFG.meeting || !CFG.visible) return;
+    if (win.isVisible()) { if (visTries > 0) logLine('[vis-watch] 窗口已可见'); visTries = 0; return; }
+    visTries++;
+    logLine('[vis-watch] 窗口不可见（第 ' + visTries + ' 次）→ show()');
+    try { win.show(); } catch (e) {}
+    if (visTries >= 3) {
+      clearInterval(visWatch);
+      logLine('[vis-watch] 多次 show 仍不可见 → 降级不透明窗口');
+      switchToOpaque('window not visible after show');
+    }
+  }, 3000);
+  setTimeout(() => selfCheck('ready+6s'), 6000);
   setInterval(tick, CFG.tick_ms);
   setInterval(() => {
     const alive = parentAlive();
@@ -913,6 +1106,12 @@ app.whenReady().then(() => {
       win.setBounds({ x: b.x, y: b.y, width: WIN_W, height: WIN_H });   // setSize 在窗口被拉大后不生效，setBounds 可以
     }
   }, 16);
+});
+app.on('child-process-gone', (e, d) => {
+  logLine('[child-process-gone] ' + JSON.stringify(d));
+  if (d && (d.type === 'GPU' || d.type === 'Utility')) {
+    // GPU 已禁用；若是渲染进程崩溃由 render-process-gone 兜底
+  }
 });
 app.on('before-quit', () => { if (TRACE) console.log('BEFORE-QUIT'); });
 app.on('will-quit', () => { if (TRACE) console.log('WILL-QUIT'); });

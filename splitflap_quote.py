@@ -1470,6 +1470,7 @@ class QuoteWidget:
         self._v_dnd = tk.BooleanVar(value=self._pet_cfg["dnd"])
         self._v_meeting = tk.BooleanVar(value=self._pet_cfg["meeting"])
         self._v_mini = tk.BooleanVar(value=self._pet_cfg["mini_mode"])
+        self._v_safe = tk.BooleanVar(value=bool(self._pet_cfg.get("safe_window")))
         self._pet_menu = None                  # 桌宠右键菜单（开着时）
         self._pet_menu_closed_at = 0.0
         self._pet_menu_rb_up = False         # 刚关掉的一小段时间里不再弹（那次右键只负责关）
@@ -1758,7 +1759,15 @@ class QuoteWidget:
         detail = ""
         if st:
             detail = f"\n\n窗口可见={st.get('winVisible')} 位置={st.get('pos')} mini={st.get('mini')} 状态={st.get('state')}"
-        if mb.askyesno("桌宠诊断", "\n".join("· " + w for w in why) + detail + "\n\n要把桌宠恢复显示并归位到屏幕中间吗？"):
+        log_tail = ""
+        try:
+            lp = _cfg_dir() / "pet.log"
+            if lp.exists():
+                lines = lp.read_text(encoding="utf-8", errors="replace").splitlines()[-8:]
+                log_tail = "\n\n最近日志（pet.log）:\n" + "\n".join(l[-110:] for l in lines)
+        except Exception:
+            pass
+        if mb.askyesno("桌宠诊断", "\n".join("· " + w for w in why) + detail + log_tail + "\n\n要把桌宠恢复显示并归位到屏幕中间吗？"):
             self._pet_recover()
 
     def _pet_recover(self):
@@ -1837,13 +1846,15 @@ class QuoteWidget:
         cfg["dnd"] = bool(self._v_dnd.get())
         cfg["meeting"] = bool(self._v_meeting.get())
         cfg["mini_mode"] = bool(self._v_mini.get())
+        prev_safe = bool(cfg.get("safe_window"))
+        cfg["safe_window"] = bool(self._v_safe.get())
         st = load_settings()
         p = st.get("pet") if isinstance(st.get("pet"), dict) else {}
         cfg["meeting_until"] = self._meeting_until
         p.update(enabled=cfg["enabled"], visible=cfg["visible"], bubble=cfg["bubble"],
                  bubble_auto_alert=cfg["bubble_auto_alert"], dnd=cfg["dnd"],
                  meeting=cfg["meeting"], meeting_until=self._meeting_until,
-                 mini_mode=cfg["mini_mode"])
+                 mini_mode=cfg["mini_mode"], safe_window=cfg["safe_window"])
         st["pet"] = p
         save_settings(st)                       # 先存：桌宠进程启动时读 settings.json
         if cfg["enabled"] and self._pet is None:
@@ -1851,7 +1862,11 @@ class QuoteWidget:
         elif not cfg["enabled"] and self._pet is not None:
             self._pet_stop()
         elif self._pet is not None:
-            self._pet.set_cfg(cfg)              # 运行时变更：显示/隐藏/气泡/极简等
+            if cfg["safe_window"] != prev_safe:  # 安全模式是启动参数 → 重启桌宠生效
+                self._pet_stop()
+                self._pet_start()
+            else:
+                self._pet.set_cfg(cfg)          # 运行时变更：显示/隐藏/气泡/极简等
 
     def _build_pet_menu(self):
         """桌宠菜单（旧构造器，保留兼容）：显示/隐藏 + 极简模式 + 会议模式。"""
@@ -1990,6 +2005,13 @@ class QuoteWidget:
 
     def _on_pet_cfg_set(self, key, value):
         """桌宠进程自己改了设置（比如点 mini 解锁极简 / 拖拽后位置记忆）：同步并落盘。"""
+        if key == "notice":
+            import tkinter.messagebox as mb
+            text = str(value or "")
+            if text and text != getattr(self, "_pet_last_notice", None):
+                self._pet_last_notice = text
+                mb.showwarning("桌宠", text)
+            return
         if key == "mini_mode":
             self._v_mini.set(bool(value))
             self._on_pet_menu()
@@ -2062,6 +2084,7 @@ class QuoteWidget:
         # 桌宠级联菜单：极简模式 → 休眠（免打扰） → 会议模式
         pm.add_checkbutton(label="极简模式", variable=self._v_mini, command=self._on_pet_menu)
         pm.add_checkbutton(label="休眠（免打扰）", variable=self._v_dnd, command=self._on_pet_menu)
+        pm.add_checkbutton(label="安全模式（不透明窗口）", variable=self._v_safe, command=self._on_pet_menu)
         meet = tk.Menu(pm, tearoff=0, bg=PANEL, fg=TEXT, activebackground=LINE,
                        activeforeground=TEXT, selectcolor=TEXT)
         meet.add_command(label="隐藏 30 分钟", command=lambda: self._pet_meeting(30))
@@ -3937,8 +3960,10 @@ def main() -> int:
     ap.add_argument("--symbol", help="启动时显示的标的，如 sh600519 / sz000001 / hk00700 / usIXIC")
     ap.add_argument("--watchlist", help="逗号分隔的自选列表")
     ap.add_argument("--dump-render", metavar="PNG", help="只渲染卡片并保存到该文件后退出（自检用）")
-    ap.add_argument("--debug", action="store_true", help="打印渲染诊断信息")
+    ap.add_argument("--debug", action="store_true", help="打印渲染诊断信息（同时打开桌宠 --trace 日志）")
     args = ap.parse_args()
+    if args.debug:
+        os.environ["PET_TRACE"] = "1"
 
     # Windows DPI 感知：必须在建 Tk 窗口之前调用
     try:
