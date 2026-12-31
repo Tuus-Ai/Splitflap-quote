@@ -338,6 +338,7 @@ python tools/make_readme_assets.py
 一只 Clawd 趴在桌面角落跟着行情换状态。**默认关闭**，关着时程序行为和原来完全一样。
 
 ![桌宠与主卡片](docs/pet/scenes/card-pet-idle.jpg)
+
 *桌宠就贴在主卡片旁边（真实桌面壁纸上的实机效果）*
 
 ### 状态机
@@ -347,29 +348,31 @@ python tools/make_readme_assets.py
 
 | 状态 | 触发 | |
 |---|---|---|
-| idle | 行情平稳 | <img src="docs/pet/states/idle.gif" width="300" alt="idle 待机"> |
-| thinking | 开始拉行情 | <img src="docs/pet/states/thinking.gif" width="300" alt="thinking 拉取行情"> |
-| working | 10 秒内连续换股 | <img src="docs/pet/states/working.gif" width="300" alt="working 连续换股"> |
-| editing | 开盘 / 手动编辑 | <img src="docs/pet/states/editing.gif" width="300" alt="editing 编辑"> |
-| approval | 跌超 2% / 趋势翻转 | <img src="docs/pet/states/approval.gif" width="300" alt="approval 跌超 2%"> |
-| success | 涨超 3% | <img src="docs/pet/states/success.gif" width="300" alt="success 涨超 3%"> |
-| error | 跌超 5% / 行情失败 | <img src="docs/pet/states/error.gif" width="300" alt="error 跌超 5%"> |
-| sleeping | 空闲睡眠 / 收盘 / 免打扰 | <img src="docs/pet/states/sleeping.gif" width="300" alt="sleeping 睡眠序列"> |
+| **idle** | 行情平稳 | <img src="docs/pet/states/idle.gif" width="520" alt="idle 待机"> |
+| **thinking** | 开始拉行情 | <img src="docs/pet/states/thinking.gif" width="520" alt="thinking 拉取行情"> |
+| **working** | 10 秒内连续换股 | <img src="docs/pet/states/working.gif" width="520" alt="working 连续换股"> |
+| **editing** | 开盘 / 手动编辑 | <img src="docs/pet/states/editing.gif" width="520" alt="editing 编辑"> |
+| **approval** | 跌超 2% / 趋势翻转 | <img src="docs/pet/states/approval.gif" width="520" alt="approval 跌超 2%"> |
+| **success** | 涨超 3% | <img src="docs/pet/states/success.gif" width="520" alt="success 涨超 3%"> |
+| **error** | 跌超 5% / 行情失败 | <img src="docs/pet/states/error.gif" width="520" alt="error 跌超 5%"> |
+| **sleeping** | 空闲睡眠 / 收盘 / 免打扰 | <img src="docs/pet/states/sleeping.gif" width="520" alt="sleeping 睡眠序列"> |
 
 ### 交互
 
 | | |
 |---|---|
-| <img src="docs/pet/states/bubble.gif" width="300" alt="气泡"><br>**气泡**：单击显示，📌 钉住，重要提醒自动弹 6 秒 | <img src="docs/pet/states/drag.gif" width="300" alt="拖拽"><br>**拖拽**：挤眼晃腿，绝对锁光标，松手才钳制到主屏 |
-| <img src="docs/pet/states/dizzy.gif" width="300" alt="眩晕"><br>**眩晕**：3 秒内转够 5 圈 → 5.5 秒金星 | <img src="docs/pet/eye-follow.gif" width="300" alt="眼睛跟随"><br>**眼睛跟随**：瞳孔随光标转，身体和阴影跟着挪 |
+| <img src="docs/pet/states/bubble.gif" width="420" alt="气泡"><br>**气泡**：单击显示，📌 钉住，重要提醒自动弹 6 秒 | <img src="docs/pet/states/drag.gif" width="420" alt="拖拽"><br>**拖拽**：挤眼晃腿，绝对锁光标，松手才钳制到主屏 |
+| <img src="docs/pet/states/dizzy.gif" width="420" alt="眩晕"><br>**眩晕**：3 秒内转够 5 圈 → 5.5 秒金星 | <img src="docs/pet/eye-follow.gif" width="420" alt="眼睛跟随"><br>**眼睛跟随**：瞳孔随光标转，身体和阴影跟着挪 |
 
-<img src="docs/pet/states/hook.gif" width="300" alt="HTTP 钩子">
-*`POST /state` 驱动同一套状态机与气泡*
+**HTTP 钩子**：`POST /state` 驱动同一套状态机与气泡：
+
+<img src="docs/pet/states/hook.gif" width="480" alt="HTTP 钩子">
 
 ### 极简（贴边）
 
-<img src="docs/pet/states/mini-snap.gif" width="300" alt="极简吸附">
-<img src="docs/pet/states/mini-wave.gif" width="300" alt="极简探头">
+| | |
+|---|---|
+| <img src="docs/pet/states/mini-snap.gif" width="420" alt="极简吸附"> | <img src="docs/pet/states/mini-wave.gif" width="420" alt="极简探头"> |
 
 蟹步走向最近边 → 抛物线跳出 → mini-enter → 贴边；悬停探头招手（**招手的手永远朝屏幕中心那侧**），
 移开缩回。贴左整体镜像、眼睛静止朝屏内、平移看移动方向。
@@ -381,6 +384,7 @@ python tools/make_readme_assets.py
 - **开关**：主卡片右键「桌宠」级联（模块 / 显示 / 极简 / 休眠 / 会议 / 气泡 / 自动提醒）。
 
 ![桌宠菜单](docs/pet/context-menu.png)
+
 *主卡片右键「桌宠」级联菜单（真实桌面壁纸上）*
 
 ### 实现与扩展

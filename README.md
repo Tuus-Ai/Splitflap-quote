@@ -345,6 +345,7 @@ python tools/make_readme_assets.py
 A small Clawd sits in the corner of the desktop and changes state with the market. **Off by default**; with it off the app behaves exactly as before.
 
 ![Pet next to the main card](docs/pet/scenes/card-pet-idle.jpg)
+
 *The pet sits right next to the main card (captured on the real desktop wallpaper)*
 
 ### State machine
@@ -354,29 +355,31 @@ each with a minimum display time (error 5s / approval 4s / success 3s / working�
 
 | State | Trigger | |
 |---|---|---|
-| idle | calm quotes | <img src="docs/pet/states/idle.gif" width="300" alt="idle"> |
-| thinking | fetching quotes | <img src="docs/pet/states/thinking.gif" width="300" alt="thinking"> |
-| working | symbol switched twice within 10s | <img src="docs/pet/states/working.gif" width="300" alt="working"> |
-| editing | market open / manual edit | <img src="docs/pet/states/editing.gif" width="300" alt="editing"> |
-| approval | down > 2% / signal flip | <img src="docs/pet/states/approval.gif" width="300" alt="approval"> |
-| success | up > 3% | <img src="docs/pet/states/success.gif" width="300" alt="success"> |
-| error | down > 5% / quote failed | <img src="docs/pet/states/error.gif" width="300" alt="error"> |
-| sleeping | idle sleep / market close / DND | <img src="docs/pet/states/sleeping.gif" width="300" alt="sleeping"> |
+| **idle** | calm quotes | <img src="docs/pet/states/idle.gif" width="520" alt="idle"> |
+| **thinking** | fetching quotes | <img src="docs/pet/states/thinking.gif" width="520" alt="thinking"> |
+| **working** | symbol switched twice within 10s | <img src="docs/pet/states/working.gif" width="520" alt="working"> |
+| **editing** | market open / manual edit | <img src="docs/pet/states/editing.gif" width="520" alt="editing"> |
+| **approval** | down > 2% / signal flip | <img src="docs/pet/states/approval.gif" width="520" alt="approval"> |
+| **success** | up > 3% | <img src="docs/pet/states/success.gif" width="520" alt="success"> |
+| **error** | down > 5% / quote failed | <img src="docs/pet/states/error.gif" width="520" alt="error"> |
+| **sleeping** | idle sleep / market close / DND | <img src="docs/pet/states/sleeping.gif" width="520" alt="sleeping"> |
 
 ### Interaction
 
 | | |
 |---|---|
-| <img src="docs/pet/states/bubble.gif" width="300" alt="气泡"><br>**Bubble**: click to show, 📌 to pin, alerts pop for 6s | <img src="docs/pet/states/drag.gif" width="300" alt="拖拽"><br>**Drag**: squinting face, anchored to the cursor, clamped on release |
-| <img src="docs/pet/states/dizzy.gif" width="300" alt="眩晕"><br>**Dizzy**: 5 turns in 3s → 5.5s of stars | <img src="docs/pet/eye-follow.gif" width="300" alt="眼睛跟随"><br>**Eye tracking**: pupils follow the cursor, body and shadow shift with it |
+| <img src="docs/pet/states/bubble.gif" width="420" alt="气泡"><br>**Bubble**: click to show, 📌 to pin, alerts pop for 6s | <img src="docs/pet/states/drag.gif" width="420" alt="拖拽"><br>**Drag**: squinting face, anchored to the cursor, clamped on release |
+| <img src="docs/pet/states/dizzy.gif" width="420" alt="眩晕"><br>**Dizzy**: 5 turns in 3s → 5.5s of stars | <img src="docs/pet/eye-follow.gif" width="420" alt="眼睛跟随"><br>**Eye tracking**: pupils follow the cursor, body and shadow shift with it |
 
-<img src="docs/pet/states/hook.gif" width="300" alt="HTTP hook">
-*`POST /state` drives the same state machine and bubble*
+**HTTP hook**: `POST /state` drives the same state machine and bubble:
+
+<img src="docs/pet/states/hook.gif" width="480" alt="HTTP hook">
 
 ### Mini (edge snapping)
 
-<img src="docs/pet/states/mini-snap.gif" width="300" alt="mini snap">
-<img src="docs/pet/states/mini-wave.gif" width="300" alt="mini peek">
+| | |
+|---|---|
+| <img src="docs/pet/states/mini-snap.gif" width="420" alt="mini snap"> | <img src="docs/pet/states/mini-wave.gif" width="420" alt="mini peek"> |
 
 Crabwalk to the nearest edge → parabola jump → mini-enter → parked; hovering peeks out with a wave (**the waving hand always
 faces the screen center**), retracting when the cursor leaves. Mirrored on the left, eyes inward at rest, along the movement while sliding.
@@ -388,6 +391,7 @@ faces the screen center**), retracting when the cursor leaves. Mirrored on the l
 - **Toggle**: main card right-click → 桌宠 cascade (module / show / mini / sleep / meeting / bubble / auto alerts).
 
 ![Pet menu](docs/pet/context-menu.png)
+
 *Main card right-click → 桌宠 cascade (on the real desktop wallpaper)*
 
 ### Implementation & extensions
