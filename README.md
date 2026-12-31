@@ -376,7 +376,7 @@ A small Clawd sits in the corner of the desktop and changes state with the marke
 |---|---|
 | State machine | 8 states + priority + minimum display time, driven by market events (see "State machine" below) |
 | Interaction | click / triple-click annoyed / double-click / drag / spin-to-dizzy / hover peek |
-| Mini mode | crabwalk to the edge, mirrored wave on the left, look inward at rest, look along the movement while sliding |
+| Mini mode | crabwalk to the edge, mirrored on the left (the waving hand always faces the screen center), look inward at rest, look along the movement while sliding |
 | Sleep / DND / meeting | idle sleep sequence, DND sleeps immediately and blocks events, meeting hides for 30 min / 1 / 2 h |
 | Bubble | brief / detailed / off, 📌 pin, important alerts auto-pop for 6s |
 | Position memory | `pet.pet_pos`, restored on start and clamped into the primary workArea |
@@ -508,11 +508,12 @@ Two ways into mini (menu toggle and drag-to-edge stay **consistent**, both persi
   is mirrored** (the waving hand becomes the right one, pointing inward, body and animation direction flipped).
 - **Eye direction**: at rest **inward** (right when snapped left, left when snapped right); **while sliding, along the movement
   direction** (left while sliding left, right while sliding right); peeking or expanding restores full mouse tracking; asleep / DND
-  keeps mini-sleep.
+  keeps mini-sleep. The eyes turn inward as soon as the pet lands (during the enter animation), not only after it ends.
 - **Mini state slots**: mini-idle (default; SVG carries breathing / blinking / arm swing), mini-enter / mini-enter-sleep (entry; DND
   uses enter-sleep), mini-working, mini-alert / mini-happy / mini-sleep, mini-peek (hover peek). Cropped at the same size
   (`offsetRatio 0.486`, no scaling, no bubble).
-- **Peek**: moving the mouse to the snapped spot makes it peek out with a wave + blink, retracting without a click; **while asleep
+- **Peek**: moving the mouse to the snapped spot makes it peek out with a wave + blink, retracting without a click; **the waving hand
+  always faces the screen center** (as-is on the right with the left hand, mirrored on the left with the right hand); **while asleep
   (market closed / DND) it stays at mini-sleep with no wave and no hover peek**.
 
 ### Events and local HTTP hook

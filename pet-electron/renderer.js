@@ -26,7 +26,7 @@ function hitBoxFor(file) {
 
 function showSvg(file) {
   const tpl = document.getElementById('sv-' + file.replace(/\.svg$/, '').replace(/\//g, '-'));
-  if (!tpl) return;
+  if (!tpl) { console.warn('MISS_TEMPLATE', file); return; }   // 素材缺失：保持上一帧，别静默
   stage.innerHTML = tpl.innerHTML;                 // SVG 自带的 <style> 跟着进 DOM，动画才生效
   curArt = file;
 }
@@ -63,7 +63,7 @@ function reportGeom() {
   const r = svg.getBoundingClientRect();
   const h = hitRect();
   if (h) ipcRenderer.send('hit-rect', h);
-  ipcRenderer.send('to-main', { t: 'geom', hit: h || [0, 0, 0, 0], win: [r.left, r.top, r.width, r.height] });
+  ipcRenderer.send('to-main', { t: 'geom', hit: h || [0, 0, 0, 0], win: [r.left, r.top, r.width, r.height], art: curArt });
 }
 
 // 眼睛跟随：偏移量是 SVG 用户坐标（主题配置给出上限与身体/阴影系数）

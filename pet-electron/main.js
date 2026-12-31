@@ -197,6 +197,7 @@ function art(t) {
   return [fileOf(pet.state), false];
 }
 
+let renderedArt = '';              // 渲染层实际显示的素材（用于排查主/渲染不一致）
 function pushState(t) {
   if (!win) return;
   const [artFile, mirror] = art(t);
@@ -245,10 +246,12 @@ function trackEyes(t) {
   let fastEye = false;
   if (mini && !peek) {
     const mirror = mini === 1 ? -1 : 1;
-    const moving = miniAnim && ['crabwalk', 'slide', 'jump', 'pre', 'enter'].includes(miniPhase);
+    // 只有「窗口真的在平移」的相位才看移动方向；enter/pre 是停在原地的动画 → 朝屏内
+    const moving = miniAnim && ['crabwalk', 'slide', 'jump'].includes(miniPhase)
+      && miniAnim.x1 !== miniAnim.x0;
     const visual = moving
       ? (Math.sign(miniAnim.x1 - miniAnim.x0) || 1)
-      : (mini === 1 ? 1 : -1);
+      : (mini === 1 ? 1 : -1);       // 贴左看右、贴右看左（朝屏内）
     tx = visual * mirror * eye.maxOffset;
     fastEye = moving;      // 平移中直接切向移动方向（缓动会看起来"没生效"）
   }
@@ -453,6 +456,7 @@ function handleMsg(m) {
                                        hitVisible: hitWin ? hitWin.isVisible() : false,
                                        rect: hitRectClient,
                                        art: artNow, mini, phase: miniPhase,
+                                       renderedArt,
                                        state: pet.state, bubble: pet.bubble,
                                        bubble_visible: pet.bubble_visible, pinned: pet.pinned,
                                        dragging: pet.dragging, pupil,
@@ -528,7 +532,9 @@ function buildHtml() {
       if (fs.statSync(full).isDirectory()) { walk(full, prefix + f + '/'); continue; }
       if (!f.endsWith('.svg')) continue;
       const svg = fs.readFileSync(full, 'utf8');
-      tpl.push(`<template id="sv-${prefix}${f.replace('.svg', '')}">${svg}</template>`);
+      // 模板 id 里的目录分隔符统一换成 '-'：渲染层按同样规则查（mini/xxx.svg → sv-mini-xxx）
+      const id = (prefix + f.replace('.svg', '')).replace(/\//g, '-');
+      tpl.push(`<template id="sv-${id}">${svg}</template>`);
     }
   };
   walk(ASSETS_DIR, '');
@@ -629,7 +635,10 @@ ipcMain.on('hit-rect', (e, rect) => {
   if (!restored && CFG.pet_pos && hitRectClient) setTimeout(restorePos, 0);   // 别在 renderer 发来的 IPC 回调里同步改窗口（会卡死主进程）
 });
 ipcMain.on('to-main', (e, obj) => {
-  if (obj && obj.t === 'geom' && win) { obj.pos = win.getPosition(); obj.mini = !!mini; }
+  if (obj && obj.t === 'geom' && win) {
+    obj.pos = win.getPosition(); obj.mini = !!mini;
+    if (obj.art) renderedArt = obj.art;      // 渲染层实际显示的素材（排查主/渲染不一致）
+  }
   send(obj);
 });
 // 恢复输入窗：会议/DND 退出后必须把 hitWin 放回来，否则 pet 看得见但点不动。
