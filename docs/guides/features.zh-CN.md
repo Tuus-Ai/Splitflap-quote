@@ -89,7 +89,50 @@ Splitflap-quote 是一个只展示行情的 Windows 桌面小窗：把一只股�
 - **主题与扩展**：`pet-electron/theme/theme.json` + `pet-electron/assets/<主题>/`（`*.svg`、`mini/*.svg`、`accessories/`）；换主题 = 换目录 + 配置，不改代码；外部主题用 `pet.theme_dir`（重启生效）；`accessories` 装扮层已预留（第一版为空）。
 - **开发模式**：`cd pet-electron && npm install`（Electron 二进制走 `ELECTRON_MIRROR=https://npmmirror.com/mirrors/electron/`）。
 
-配图与主题字段说明见 [README 桌宠章节](../../README.zh-CN.md#桌宠可选)。
+### 状态机细节
+
+| 状态 | 触发 | 最短显示 | 动画素材 |
+|---|---|---:|---|
+| idle | 行情平稳 / 空闲 | 0.5s | `clawd-idle-follow.svg` |
+| thinking | `quote.refresh.start` | 1s | `clawd-working-thinking.svg` |
+| working | 10 秒内连续 2 次刷新 | 1s | `clawd-working-typing.svg`（分级 `clawd-headphones-groove` / `clawd-working-building`） |
+| editing | `market.state` LIVE / `user.edit` | 1s | `clawd-designing.svg` |
+| approval | `quote.threshold` warn / `signal.flip` | 4s | `clawd-notification.svg` |
+| success | `quote.threshold` success | 3s | `clawd-happy.svg` |
+| error | `quote.threshold` error / `quote.error` | 5s | `clawd-error.svg` |
+| sleeping | 空闲睡眠 / `market.state` CLOSED / DND | 0.5s | `clawd-sleeping.svg` |
+
+- **优先级**（高 → 低）：`error 7 > approval 6 > success 5 > working 4 > editing 3 > thinking 2 > idle 1 > sleeping 0`。
+- **睡眠序列**：idle 60s → yawn 3s → drowsy 20s → collapse 1.5s → sleeping；点击 / 按下拖拽 / 非 DND 事件唤醒并播 wake 1.5s。
+- **睡着不响应鼠标活动**：鼠标移动、悬停都不唤醒、不打断，眼睛也不跟随；只有点击 / 按下（拖拽起手）或非 DND 事件才醒。
+- **DND**：跳过 yawn / drowsy 直接 sleeping，屏蔽事件；关闭时播 wake。**会议模式**隐藏并静默。
+- **空闲随机**：idle 帧停 10 秒后随机播一个（look 6.5s / 吹泡泡 13.5s / 读书 14s），只换画面不改逻辑状态。
+
+### 交互细节
+
+- **单击**播 click-left / click-right 并切换气泡；1.5 秒内连点三次会烦（annoyed）；**双击**播 double（问号）。
+- **拖拽**换成 react-drag（挤眼 `> <` + 晃腿），光标停手 1.2 秒回落 idle 帧。
+- **转圈眩晕**：3 秒内连续转够 5 圈才晕（慢转、停顿后重转、来回甩都不算），晕 5.5 秒（不改逻辑状态，冷却 7 秒）。
+- **眼睛**跟着鼠标转（SVG 用户坐标，最大偏移 3，身体 / 地面阴影按 0.33 / 0.3 跟着挪），眨眼和呼吸是 SVG 自带动画。
+- **气泡**：单击显示，📌 钉住（不再自动收起），4 秒无操作收起；重要提醒自动弹 6 秒；固定宽度（简略 248px 一行 / 详细 320px 两行），超宽截断。
+
+### 极简细节
+
+- 三条进 mini 的路：菜单开关（蟹步走向最近边）、拖边 25% 出屏吸附（100ms 滑入）、吸附态点击跳出（350ms 抛物线）。
+- **贴边方向**：贴右侧用素材原样、贴左侧整体镜像；**招手的手永远朝屏幕中心那一侧**。
+- **眼睛方向**：静止朝屏内（贴左看右、贴右看左）；平移中看移动方向；落位（enter 动画）期间就已朝屏内；探头 / 展开后跟随鼠标。
+- **mini 状态槽**：mini-idle / mini-enter / mini-enter-sleep / mini-crabwalk / mini-peek / mini-working / mini-alert / mini-happy / mini-sleep。
+- 命中只算本体包围盒（主题 `hitBoxes`）：working 的电脑 / 代码窗、问号、金星、探头外溢、气泡都点不到。
+
+### 实现要点
+
+- **双窗口**：渲染窗永久 `setIgnoreMouseEvents(true)` 只显示；输入窗 hitWin = 本体包围盒接收 pointer 事件。所有钳制 / 贴边 / 展开落点 / 位置记忆都作用于 hitWin，渲染窗只同步。
+- **拖拽**：按下记锚点，每帧 hitWin = 光标 − 锚点（绝对锁，1.5 DIP 死区）；拖拽中不 clamp，松手钳制到主屏 workArea 四边对称。
+- **单屏锁定**：判边 / 钳制 / 贴边 / 位置记忆全用主屏 workArea（DIP 同源）。
+- **主题**：`pet-electron/theme/theme.json` + `pet-electron/assets/<主题>/`（`*.svg`、`mini/*.svg`、`accessories/`）。换主题 = 换目录 + 配置，不改代码；外部主题用 `pet.theme_dir`（重启生效）。字段：`states.<状态>.file` / `minDisplaySec`、`priority`、`mini.states` / `mini.offsetRatio`、`idleAnimations`、`reactions`、`workingTiers`、`eye`、`hitBoxes`、`bubble`、`accessories`。
+- **HTTP 钩子**：`pet.hook_port` > 0 时 `POST 127.0.0.1:<port>/state`，body 上限 64KB，解析失败 400；事件走同一状态机（动画 + 气泡 + 自动弹），受优先级 / 最短显示时长 / DND / 会议约束；无 `data` 时气泡回退 `message`。**无鉴权**，只靠 127.0.0.1；默认关闭。
+
+配图与状态机总览见 [README 桌宠章节](../../README.zh-CN.md#桌宠可选)。
 
 ## 9. 设置与文件位置
 
