@@ -1777,7 +1777,11 @@ class QuoteWidget:
         self._v_meeting.set(False)
         self._meeting_until = 0.0
         self._on_pet_menu()
-        # 清掉可能存坏的位置记忆，下次启动不要再回到屏幕外
+        # 清掉兼容档位（让下次从正常档位重试）和可能存坏的位置记忆
+        try:
+            (_cfg_dir() / "pet.ladder").unlink(missing_ok=True)
+        except OSError:
+            pass
         try:
             self._pet_cfg["pet_pos"] = None
             st = load_settings()

@@ -54,6 +54,14 @@ class PetClient:
         exe = root / "pet-electron" / "node_modules" / "electron" / "dist" / "electron.exe"
         return (str(exe), str(root / "pet-electron")) if exe.exists() else (None, None)
 
+    def _ladder(self) -> int:
+        """兼容档位（渲染进程反复崩溃时由 Electron 写入 pet.ladder，0=正常）。"""
+        try:
+            p = Path(os.environ.get("LOCALAPPDATA") or ".") / "Splitflap-quote" / "pet.ladder"
+            return max(0, min(4, int(p.read_text(encoding="utf-8").strip() or 0)))
+        except (OSError, ValueError):
+            return 0
+
     def _spawn_electron(self):
         threading.Thread(target=self._kill_stale_electrons, daemon=True).start()
         exe, appdir = self._electron_paths()
@@ -71,6 +79,15 @@ class PetClient:
             cmd.append("--trace")
         if (self.cfg or {}).get("safe_window"):
             cmd.append("--safe-window")
+        ladder = self._ladder()
+        if ladder >= 1:
+            cmd.append("--no-sandbox")
+        if ladder == 3:
+            cmd.append("--disable-gpu-sandbox")
+        elif ladder >= 4:
+            cmd += ["--disable-gpu", "--disable-gpu-compositing", "--disable-software-rasterizer"]
+        if ladder:
+            cmd += ["--ladder", str(ladder)]
         si = None
         flags = 0
         if os.name == "nt":
@@ -141,7 +158,8 @@ class PetClient:
                     self.last_status = msg
                 continue
             if (self._running and self._proc is not None and self._proc.poll() is not None
-                    and restarts < 3 and time.time() >= next_restart):
+                    and restarts < 6 and time.time() >= next_restart):
+                # 渲染进程反复崩溃时 Electron 会升级兼容档位（pet.ladder）后退出 → 这里按新档位重启
                 restarts += 1
                 next_restart = time.time() + 2.0
                 self._spawn_electron()

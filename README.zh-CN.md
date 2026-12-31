@@ -65,7 +65,7 @@
 3. **删位置记忆**：删掉 `%LOCALAPPDATA%\Splitflap-quote\settings.json` 里 `pet.pet_pos` 那行（或整段 `pet`）——分辨率/多屏变了导致的坐标失效会被自动重置为居中，也可以手动删；旧的坏格式有时会被忽略。
 4. **`--debug` 启动**：`Splitflap-quoteV2.0.exe --debug`（源码：`python splitflap_quote.py --debug`）会同时打开桌宠的 `--trace`，把渲染层日志写到 `%TEMP%\pet_electron.log`。
 5. **安全模式（不透明窗口）**：如果机器/显卡驱动不支持逐像素透明窗口，右键 →「桌宠」→「安全模式（不透明窗口）」（或 `settings.json` 里 `pet.safe_window: true`，或环境变量 `PET_SAFE_WINDOW=1`），桌宠会以不透明深色小窗显示。
-6. **自动降级**：渲染进程崩溃会自动 reload；连续失败或窗口多次显示不出来时，会自动切换到不透明窗口并提示（同样写 `pet.log`），不会只剩进程看不到画面。
+6. **自动降级 / 兼容档位**：渲染进程崩溃会自动 reload → 关渲染沙箱重建 → 切不透明窗口并提示；仍不行会写 `%LOCALAPPDATA%\Splitflap-quote\pet.ladder` 升级兼容档位（加 `--no-sandbox`、换 GPU 参数、`--disable-gpu-sandbox` 等，逐级重试），全过程写 `pet.log`，不会只剩进程看不到画面。删 `pet.ladder`（或点诊断里的恢复）可回到正常档位重试。
 7. **杀毒 / 权限**：把 `pet-electron` 目录加入杀毒白名单（个别安全软件会拦截子进程/透明窗口）；退出桌宠后删掉 `%LOCALAPPDATA%\Splitflap-quote\pet.port`（残留端口文件），再把 `pet-electron.zip` 重新解压到 exe 同目录。
 8. **多屏 / 缩放**：桌宠只认主屏 workArea；屏幕缩放 125% / 150% 都支持，坐标都是 DIP。位置越界会被收进主屏并重置。
 

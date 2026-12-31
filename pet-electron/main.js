@@ -39,9 +39,15 @@ function logLine(...parts) {
 }
 process.on('uncaughtException', (e) => { logLine('UNCAUGHT ' + (e && e.stack || e)); });
 process.on('unhandledRejection', (e) => { logLine('UNHANDLED ' + (e && e.stack || e)); });
-app.disableHardwareAcceleration();
-app.commandLine.appendSwitch('disable-gpu');
-app.commandLine.appendSwitch('in-process-gpu');
+// 兼容档位（--ladder=N，由主程序在渲染进程反复崩溃后升级）：
+//   0 默认（软渲染 + in-process-gpu）；1 默认 + --no-sandbox；2 正常 GPU + --no-sandbox；
+//   3 同 2 + --disable-gpu-sandbox；4 --no-sandbox + --disable-gpu/--disable-gpu-compositing/--disable-software-rasterizer
+const LADDER = parseInt(arg('--ladder', '0'), 10) || 0;
+if (LADDER <= 1) {
+  app.disableHardwareAcceleration();
+  app.commandLine.appendSwitch('disable-gpu');
+  app.commandLine.appendSwitch('in-process-gpu');
+}
 const SAFE_WINDOW = process.argv.includes('--safe-window') || process.env.PET_SAFE_WINDOW === '1';
 
 // 主题：状态→素材映射、mini 槽、眼睛、命中框、气泡配色、accessories、优先级。
@@ -722,6 +728,7 @@ function pushCfgToRenderer() {
 }
 let renderFailures = 0;
 let opaqueWindow = SAFE_WINDOW;     // 不透明兜底（--safe-window / 渲染异常时自动降级）
+let noSandboxTried = false;         // 渲染进程崩溃（杀软注入沙箱）→ 关闭沙箱重试
 
 function createRender(x, y) {
   win = new BrowserWindow({
@@ -738,7 +745,7 @@ function createRender(x, y) {
   win.webContents.on('did-finish-load', pushCfgToRenderer);
   if (TRACE) win.webContents.on('console-message', (e, level, msg) => logLine('RENDER ' + msg));
   win.webContents.on('render-process-gone', (e, details) => {
-    logLine('[render-process-gone] ' + JSON.stringify(details));
+    logLine('[render-process-gone] reason=' + (details && details.reason) + ' exitCode=' + (details && details.exitCode));
     onRenderFailure('renderer gone: ' + (details && details.reason));
   });
   win.webContents.on('did-fail-load', (e, code, desc) => {
@@ -753,31 +760,62 @@ function createRender(x, y) {
   logLine('[render] created ' + JSON.stringify(win.getBounds()) + ' opaque=' + opaqueWindow + ' visible=' + win.isVisible());
 }
 
-function onRenderFailure(reason) {
-  renderFailures++;
-  logLine('[render-fail #' + renderFailures + '] ' + reason);
-  if (renderFailures > 4) { logLine('[render-fail] 多次失败，放弃重建'); return; }
-  // 第一次先 reload 透明窗口；再失败就降级成不透明窗口（有些驱动不支持透明分层窗口）
-  if (renderFailures >= 2) { setTimeout(() => switchToOpaque(reason), 300); return; }
-  setTimeout(() => {
-    if (!win || win.isDestroyed()) return;
-    try { win.webContents.reload(); } catch (e) {}
-  }, 500);
-}
-
 let recreatingWin = false;
-function switchToOpaque(reason) {
-  if (opaqueWindow) { logLine('[fallback] 已经是不透明窗口，跳过'); return; }
-  logLine('[fallback] 渲染异常，降级为不透明窗口: ' + reason);
-  opaqueWindow = true;
-  const b = win ? win.getBounds() : { x: 200, y: 200 };
+function recreateRenderWindow() {
+  const b = win && !win.isDestroyed() ? win.getBounds() : { x: 200, y: 200 };
   recreatingWin = true;
   try { if (win) win.destroy(); } catch (e) {}
   win = null;
   createRender(b.x, b.y);
   win.show();
   if (!(CFG.meeting || !CFG.visible)) showHitWin();
+}
+
+function switchToOpaque(reason) {
+  if (opaqueWindow) { logLine('[fallback] 已经是不透明窗口，跳过'); return; }
+  logLine('[fallback] 渲染异常，降级为不透明窗口: ' + reason);
+  opaqueWindow = true;
+  recreateRenderWindow();
   notice('桌宠渲染异常（' + reason + '），已切换为不透明窗口继续显示。\n如果频繁出现，可在右键 → 桌宠菜单里点诊断，或删除 %LOCALAPPDATA%\\Splitflap-quote\\settings.json 的 pet.pet_pos 后重试。');
+}
+
+function writeLadder(n) {
+  try { fs.writeFileSync(path.join(path.dirname(logPath()), 'pet.ladder'), String(n)); } catch (e) {}
+}
+function onRenderFailure(reason) {
+  renderFailures++;
+  logLine('[render-fail #' + renderFailures + '] ' + reason + ' (ladder=' + LADDER + ')');
+  // 第一次 reload；第二次关渲染沙箱重建；第三次降级不透明窗口；
+  // 第四次还不行 → 升级兼容档位并退出，让主程序带新参数重启 Electron
+  if (renderFailures === 1) {
+    setTimeout(() => {
+      if (!win || win.isDestroyed()) return;
+      try { win.webContents.reload(); } catch (e) {}
+    }, 500);
+    return;
+  }
+  if (!noSandboxTried) {
+    noSandboxTried = true;
+    try { app.commandLine.appendSwitch('no-sandbox'); } catch (e) {}
+    logLine('[render-fail] 关闭渲染沙箱（--no-sandbox）后重建窗口');
+    setTimeout(() => { try { recreateRenderWindow(); } catch (e) { logLine('重建失败 ' + e); } }, 300);
+    return;
+  }
+  if (!opaqueWindow) { setTimeout(() => switchToOpaque(reason), 300); return; }
+  if (renderFailures >= 4) {
+    if (LADDER < 4) {
+      writeLadder(LADDER + 1);
+      logLine('[render-fail] 档位 ' + LADDER + ' 无效 → 退出，主程序将以档位 ' + (LADDER + 1) + ' 重启');
+      setTimeout(() => app.exit(0), 200);
+    } else {
+      logLine('[render-fail] 所有兼容档位都失败，放弃');
+    }
+    return;
+  }
+  setTimeout(() => {
+    if (!win || win.isDestroyed()) return;
+    try { win.webContents.reload(); } catch (e) {}
+  }, 800);
 }
 
 function createWindows() {
