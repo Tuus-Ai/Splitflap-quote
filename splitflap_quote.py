@@ -1709,7 +1709,6 @@ class QuoteWidget:
         self._thr = ThresholdWatch(self._pet_cfg["thresholds"])
         self._sig = SignalWatch()
         self._pet = PetClient(self._pet_cfg,
-                              on_menu=None,     # pet 不弹右键菜单（功能都在主卡片「桌宠」级联）
                               on_cfg_set=lambda k, v: self.root.after(0, lambda: self._on_pet_cfg_set(k, v)))
 
     def _pet_stop(self):

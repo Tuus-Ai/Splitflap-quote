@@ -21,9 +21,8 @@ from . import ipc
 
 
 class PetClient:
-    def __init__(self, cfg: dict, on_menu=None, on_cfg_set=None, _spy=None):
+    def __init__(self, cfg: dict, on_cfg_set=None, _spy=None):
         self.cfg = cfg
-        self.on_menu = on_menu
         self.on_cfg_set = on_cfg_set      # Electron 回写设置（mini 解锁 / 位置记忆）→ 主程序落盘
         self._spy = _spy                  # 测试用：看到所有回包
         self.mini = 0
@@ -188,6 +187,8 @@ class PetClient:
                 drag_since = 0.0
                 warned = False
                 armed = False
+                time.sleep(0.01)      # 不拖拽时不用 2ms 轮询（省 CPU）
+                continue
             time.sleep(0.002)
 
     # ------------------------------------------------ 主程序调用
@@ -207,10 +208,6 @@ class PetClient:
             m["y"] = y
         self._server.send(m)
 
-    def hit(self, x: int, y: int) -> bool:
-        l, t, w, h = self._char
-        return w > 0 and l <= x <= l + w and t <= y <= t + h
-
     def in_window(self, x: int, y: int) -> bool:
         l, t, w, h = self._win
         return w > 0 and l <= x <= l + w and t <= y <= t + h
@@ -218,20 +215,8 @@ class PetClient:
     def set_input(self, on: bool):
         self._server.send({"t": "ctrl", "c": "input", "v": bool(on)})
 
-    def show(self):
-        self._server.send({"t": "ctrl", "c": "show"})
-
-    def hide(self):
-        self._server.send({"t": "ctrl", "c": "hide"})
-
-    def snap_to_nearest_edge(self):
-        self._server.send({"t": "cfg", "cfg": {"mini_mode": True}})
-
     def set_topmost(self, on: bool):
         self._server.send({"t": "ctrl", "c": "topmost", "v": bool(on)})
-
-    def _exit_mini(self):
-        self._server.send({"t": "cfg", "cfg": {"mini_mode": False}})
 
     def close(self):
         self._running = False

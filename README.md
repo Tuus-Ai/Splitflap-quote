@@ -330,10 +330,16 @@ python splitflap_quote.py --dump-render out.png    # render one card and exit (s
 ```bash
 pip install pyinstaller
 powershell -ExecutionPolicy Bypass -File .\build.ps1
-# output: dist\Splitflap-quoteV2.0.exe
+# output: dist\Splitflap-quoteV2.0.exe + dist\pet-electron\ (the pet sub-app)
 ```
 
 > Close the running widget before packaging — if the exe is locked, PyInstaller fails halfway.
+
+The pet sub-app (`cd pet-electron && npx electron-builder --win dir`) is ~280 MB: only the `zh-CN` / `en-US` locales are
+kept (the other 53 .pak files are 49 MB), and `after-pack` drops the runtime files the pet never uses (`ffmpeg.dll` media
+decoding, `dxcompiler.dll` D3D12 shader compiler, `electron_wer.dll` crash reporting, the two Chrome browser-UI .pak files)
+— about 28 MB in total. `vulkan-1.dll` / `vk_swiftshader.dll` (software rendering fallback) and `d3dcompiler_47.dll`
+(ANGLE D3D11) are kept.
 >
 > The main exe contains only the Python code; the pet renderer is a **standalone Electron sub-app** (`pet-electron/`, an
 > electron-builder artifact) that `build.ps1` copies to `dist\pet-electron\`. To package the pet sub-app:

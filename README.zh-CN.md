@@ -330,10 +330,15 @@ python splitflap_quote.py --dump-render out.png    # 只渲染一张卡片后退
 ```bash
 pip install pyinstaller
 powershell -ExecutionPolicy Bypass -File .\build.ps1
-# 产物：dist\Splitflap-quoteV2.0.exe
+# 产物：dist\Splitflap-quoteV2.0.exe + dist\pet-electron\（桌宠子应用）
 ```
 
 > 打包前先关掉正在运行的小窗 —— exe 被占用时 PyInstaller 会写到一半失败。
+
+桌宠子应用（`cd pet-electron && npx electron-builder --win dir`）产出 ~280 MB：已只保留 `zh-CN` / `en-US` 两个 locale
+（其余 53 个 .pak 共 49 MB 不打包），并在 `after-pack` 里删掉桌宠用不到的运行时文件（`ffmpeg.dll` 媒体解码、
+`dxcompiler.dll` D3D12 着色器、`electron_wer.dll` 崩溃上报、Chrome 浏览器 UI 的两个 .pak，约 28 MB）。
+保留 `vulkan-1.dll` / `vk_swiftshader.dll`（显卡异常时的软件渲染回退）与 `d3dcompiler_47.dll`（ANGLE D3D11 需要）。
 >
 > 主 exe 只含 Python 代码；桌宠渲染是**独立 Electron 子应用**（`pet-electron/`，electron-builder 产物），
 > 由 `build.ps1` 顺带拷到 `dist\pet-electron\`。桌宠子应用的打包：

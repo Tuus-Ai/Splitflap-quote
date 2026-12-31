@@ -32,7 +32,7 @@ const CFG = {
   min_display: {},
   idle_to_drowsy: 60.0, drowsy: 20.0, dizzy: 5.5, idle_gap: 10.0, move_hold_sec: 1.2,
   yawn_sec: 3.0, collapse_sec: 1.5, wake_sec: 1.5,
-  edge_snap: 4, spin_window: 3.0, spin_angle: 1800.0, spin_pause: 0.3,
+  spin_window: 3.0, spin_angle: 1800.0, spin_pause: 0.3,
   spin_cooldown: 7.0, spin_min_span: 60, tick_ms: 80,
   map: {
     'quote.refresh.start': { state: 'thinking' },

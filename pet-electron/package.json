@@ -28,8 +28,17 @@
     "extraResources": [
       {
         "from": "assets/clawd",
-        "to": "assets/clawd"
+        "to": "assets/clawd",
+        "filter": [
+          "**/*.svg",
+          "**/*.md"
+        ]
       }
+    ],
+    "afterPack": "after-pack.js",
+    "electronLanguages": [
+      "en-US",
+      "zh-CN"
     ],
     "win": {
       "target": "dir"

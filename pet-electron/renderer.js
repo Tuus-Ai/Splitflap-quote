@@ -153,12 +153,8 @@ ipcRenderer.on('cfg', (e, c) => {
 ipcRenderer.on('eye', (e, s) => applyEye(s.pupil || [0, 0]));
 ipcRenderer.on('ask-geom', () => reportGeom());
 
-// 命中：只有本体框响应按下/拖拽（悬停手型也只看本体）
+// 命中矩形：量出本体框交给 main（输入窗按它裁形状；本窗不处理鼠标）
 let bodyRect = [0, 0, 0, 0];
-function inBody(x, y) {
-  return x >= bodyRect[0] && x <= bodyRect[0] + bodyRect[2] &&
-         y >= bodyRect[1] && y <= bodyRect[1] + bodyRect[3];
-}
 function updateHit() { bodyRect = bodyBox() || [0, 0, 0, 0]; }
 
 // ---- 鼠标交互：本窗永远不接收（setIgnoreMouseEvents(true)）；交互走独立输入窗 hitWin ----

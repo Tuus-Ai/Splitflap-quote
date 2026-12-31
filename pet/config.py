@@ -15,11 +15,7 @@ DEFAULTS = {
     "bubble_show_sec": 4.0,      # 单击显示后多久自动收起（3~5s）
     "bubble_alert_sec": 6.0,     # 重要提醒自动弹出的停留时长
     "bubble_auto_alert": True,   # 重要提醒（approval / error / 阈值 / 信号）自动弹一次
-    "bubble_lines": {"brief": 1, "detail": 2},   # 气泡固定行数
-    "bubble_width": 208,         # 气泡固定宽度（逻辑像素）
-    "bubble_bg": [255, 255, 255],   # 白底
-    "bubble_fg": [30, 32, 38],      # 深色文字
-    "bubble_stroke": [208, 208, 214],  # 很淡的灰描边
+    # 气泡的配色 / 尺寸 / 行数在 Electron 侧的主题配置里（pet-electron/theme/theme.json）
     # ---- 节奏（秒）----
     "min_hold": 2.5,             # 任何状态至少保持这么久，防闪烁
     "busy_window": 10.0,         # 这个窗口内连续 busy_count 个忙碌事件 → 保持 working
@@ -34,8 +30,6 @@ DEFAULTS = {
     "yawn_sec": 3.0,              # 空闲到点先打哈欠（秒）
     "collapse_sec": 1.5,          # 打盹到点倒下（SVG 自带倒下动画）
     "wake_sec": 1.5,              # 被叫醒播一下（秒）
-    "anim_overrides_file": "",   # 动画覆盖 JSON（可选）；留空就不加载
-    "edge_snap": 4,              # 拖到窗口真贴到/出屏幕边（容忍这么多逻辑像素）才吸附成 mini
     "spin_window": 3.0,          # 这段时间内要转够 spin_angle（速度要求：慢转攒不够）
     "spin_angle": 1800.0,        # 累计转角：5 圈
     "spin_pause": 0.3,           # 停顿超过这么久就清零重算（连续性要求）
@@ -72,7 +66,6 @@ DEFAULTS = {
     # pet-electron/theme/theme.json（Electron 侧读取）；Python 只保留菜单/气泡默认值。
     "theme_id": "clawd",           # 主题 id（内置主题名；外部主题用 theme_dir）
     "theme_dir": "",               # 外部主题目录（含 theme.json 与 assets/）；空 = 用内置主题
-    "sink_port": 0,                # 旧字段（已废弃，保留设置兼容；Electron 侧用 hook_port）
     "hook_port": 0,                # >0 时 Electron 起本地 HTTP 事件入口（127.0.0.1，POST /state）
 }
 

@@ -74,11 +74,11 @@ def dump(menu):
 
 
 def test_pet_menu_disabled():
-    """pet 右键不再弹菜单：on_menu 为 None，右键消息被忽略。"""
+    """pet 右键不再弹菜单：桌宠进程没有菜单回调，菜单只在主卡片「桌宠」级联里。"""
     from pet import client as pc
     import inspect
     sig = inspect.signature(pc.PetClient.__init__)
-    assert "on_menu" in sig.parameters
+    assert "on_menu" not in sig.parameters     # 桌宠进程不再有菜单回调
     s = mk_stub()
     assert s._pet_menu_at is not None          # 方法保留但主程序不再调用
     s.root.destroy()

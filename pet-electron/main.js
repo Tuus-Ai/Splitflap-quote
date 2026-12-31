@@ -54,7 +54,7 @@ let peek = false;
 let cursor = { x: 0, y: 0 };
 let lastCursor = null;
 let lastMoveT = -99;
-let pupilF = [0, 0], pupil = [0, 0];
+let pupilF = [0, 0], pupil = [0, 0], lastPupilSent = [0, 0];
 let artNow = '';
 let lastSig = null;
 let lastGeomAt = 0;
@@ -219,6 +219,10 @@ function trackEyes(t) {
   const key = mini ? 'mini' : (pet.drowsy ? 'drowsy' : pet.state);
   if (pet.dragging || t < pet.react_until || t < pet.dizzy_until || !eye.followStates.includes(key)) {
     pupilF = [0, 0]; pupil = [0, 0];
+    if (lastPupilSent[0] !== 0 || lastPupilSent[1] !== 0) {
+      lastPupilSent = [0, 0];
+      win.webContents.send('eye', { pupil: [0, 0] });
+    }
     return;
   }
   const [wx, wy] = win.getPosition();
@@ -251,7 +255,11 @@ function trackEyes(t) {
   const kx = fastEye ? 1 : EYE_LERP;
   pupilF = [pupilF[0] + (tx - pupilF[0]) * kx, pupilF[1] + (ty - pupilF[1]) * EYE_LERP];
   pupil = [Math.round(pupilF[0] * 10) / 10, Math.round(pupilF[1] * 10) / 10];
-  win.webContents.send('eye', { pupil });
+  // 瞳孔没变就不发 IPC：渲染层每次收到都会改 SVG transform（触发整帧重绘）
+  if (pupil[0] !== lastPupilSent[0] || pupil[1] !== lastPupilSent[1]) {
+    lastPupilSent = pupil;
+    win.webContents.send('eye', { pupil });
+  }
 }
 
 function enterMini(side, viaMenu) {
@@ -424,9 +432,10 @@ function handleMsg(m) {
       if (!dir) return;
       const p = path.join(dir, 'f' + String(shotN++).padStart(5, '0') + '.png');
       (async () => {
+        const wc = win.webContents;
+        let attached = false;
         try {
-          const wc = win.webContents;
-          if (!wc.debugger.isAttached()) wc.debugger.attach('1.3');
+          if (!wc.debugger.isAttached()) { wc.debugger.attach('1.3'); attached = true; }
           await wc.debugger.sendCommand('Emulation.setDefaultBackgroundColorOverride', { color: { r: 0, g: 0, b: 0, a: 0 } });
           const b = win.getBounds();
           const r = await wc.debugger.sendCommand('Page.captureScreenshot', {
@@ -434,6 +443,7 @@ function handleMsg(m) {
           });
           fs.writeFileSync(p, Buffer.from(r.data, 'base64'));
         } catch (e) { console.log('shot2 err', e && e.message); }
+        finally { if (attached) { try { wc.debugger.detach(); } catch (e) {} } }
       })();
     }
     else if (m.c === 'status') send({ t: 'status', pos: win.getPosition(),
@@ -893,7 +903,7 @@ app.whenReady().then(() => {
       if (TRACE) console.log('WATCH-SET', JSON.stringify({ b }));
       win.setBounds({ x: b.x, y: b.y, width: WIN_W, height: WIN_H });   // setSize 在窗口被拉大后不生效，setBounds 可以
     }
-  }, 8);
+  }, 16);
 });
 app.on('before-quit', () => { if (TRACE) console.log('BEFORE-QUIT'); });
 app.on('will-quit', () => { if (TRACE) console.log('WILL-QUIT'); });
