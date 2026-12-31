@@ -344,6 +344,9 @@ python tools/make_readme_assets.py
 
 A small Clawd sits in the corner of the desktop and changes state with the market. **Off by default**; with it off the app behaves exactly as before.
 
+![Pet next to the main card](docs/pet/scenes/card-pet-idle.jpg)
+*The pet sits right next to the main card (captured on the real desktop wallpaper)*
+
 ### State machine
 
 Market events → state → animation. Priority `error > approval > success > working > editing > thinking > idle > sleeping`,
@@ -445,6 +448,7 @@ Single file `splitflap_quote.py`, about 3700 lines, no framework; plus an option
 ## Acknowledgements
 
 - Clawd pixel art references [clawd-tank](https://github.com/marciogranzotto/clawd-tank) by [@marciogranzotto](https://github.com/marciogranzotto)
+- The desktop wallpaper behind the README pet GIFs is the author's own classical-painting asset (`docs/pet/bg-cranes.jpg`)
 - The Clawd character design belongs to [Anthropic](https://www.anthropic.com). This is an unofficial fan project, not affiliated with Anthropic; the pet assets are not covered by the MIT licence — see `pet-electron/assets/clawd/ASSETS-NOTICE.md`
 - Market data comes from public Sina / Tencent endpoints, for display only
 

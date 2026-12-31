@@ -337,6 +337,9 @@ python tools/make_readme_assets.py
 
 一只 Clawd 趴在桌面角落跟着行情换状态。**默认关闭**，关着时程序行为和原来完全一样。
 
+![桌宠与主卡片](docs/pet/scenes/card-pet-idle.jpg)
+*桌宠就贴在主卡片旁边（真实桌面壁纸上的实机效果）*
+
 ### 状态机
 
 行情事件 → 状态 → 动画。优先级 `error > approval > success > working > editing > thinking > idle > sleeping`，
@@ -388,7 +391,7 @@ python tools/make_readme_assets.py
 - **主题数据驱动**：状态→素材、mini 槽、眼睛参数、命中框、气泡配色、优先级、最短显示时长、装扮层都在
   `pet-electron/theme/theme.json`，素材在 `pet-electron/assets/<主题>/`。**换主题 = 换目录 + 配置，不改代码**；
   外部主题用 `pet.theme_dir` 指定（重启生效）；`accessories` 装扮层已预留（第一版为空）。
-- **本地 HTTP 钩子**：`pet.hook_port` > 0 时起 `127.0.0.1:<port>/state`，`POST` 一条事件 JSON 即可驱动（走同一状态机，
+- **本地 HTTP 钩子**：`pet.hook_port` > 0 时起 `127.0.0.1:<hook_port>/state`，`POST` 一条事件 JSON 即可驱动（走同一状态机，
   受优先级 / 最短显示时长 / DND / 会议约束；**无鉴权**，只靠 127.0.0.1）。默认关闭。
 
 细节与字段说明见 [docs/guides/features.zh-CN.md](docs/guides/features.zh-CN.md)。
@@ -436,6 +439,7 @@ python tools/make_readme_assets.py
 ## 致谢
 
 - Clawd 像素画参考自 [clawd-tank](https://github.com/marciogranzotto/clawd-tank) by [@marciogranzotto](https://github.com/marciogranzotto)
+- README 桌宠配图的桌面壁纸来自作者自己的古画素材（`docs/pet/bg-cranes.jpg`）
 - Clawd 角色设计归属 [Anthropic](https://www.anthropic.com)。本项目是非官方粉丝项目，与 Anthropic 无官方关联；桌宠素材不在 MIT 许可范围内，详见 `pet-electron/assets/clawd/ASSETS-NOTICE.md`
 - 行情数据来自新浪 / 腾讯等公开接口，仅供展示
 
