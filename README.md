@@ -55,7 +55,7 @@ Requirements: **Windows 10 / 11** (64-bit).
 
 > **The first launch shows a SmartScreen "unknown publisher" warning** — the exe is not code-signed (personal project), choose **More info → Run anyway**.
 
-> **Pet not showing up?** Usually the `pet-electron` folder is missing, or 桌宠模块 is not ticked. If it is ticked and still nothing appears, the right-click → 桌宠 menu gains a **「⚠ 桌宠没启动，点这里看原因」** entry that tells you what is missing.
+> **Pet not showing up?** Usually the `pet-electron` folder is missing, 桌宠模块 is not ticked, or 显示桌宠 got clicked off (it is a checkbox, ticked by default). The right-click → 桌宠 menu then shows a **「⚠ 桌宠没启动…」/「⚠ 桌宠被藏起来了…」** diagnostic entry that explains why and offers a one-click restore + recenter.
 
 ---
 

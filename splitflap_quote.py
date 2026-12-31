@@ -1721,12 +1721,71 @@ class QuoteWidget:
         return proc is not None and proc.poll() is None
 
     def _pet_diagnose(self):
-        """「桌宠没启动」诊断：说清楚缺什么、去哪开。"""
+        """桌宠诊断：起没起、窗口可不可见、被什么藏起来了。"""
         import tkinter.messagebox as mb
-        err = getattr(self._pet, "error", "") if self._pet else ""
-        if not err:
-            err = "桌宠子应用启动后立刻退出了。\n可以试：把 pet-electron 文件夹整个删掉重新解压一遍。"
-        mb.showwarning("桌宠没启动", err + "\n\n桌宠默认关闭，需要在右键菜单里勾上「桌宠模块」。")
+        if self._pet is None:
+            mb.showwarning("桌宠没启动", "桌宠模块没开（或刚打开还没启动）。\n\n桌宠默认关闭：右键 → 桌宠 → 勾选「桌宠模块」。")
+            return
+        if not self._pet_ok():
+            err = self._pet.error or "桌宠子应用启动后立刻退出了。\n可以试：把 pet-electron 文件夹整个删掉重新解压一遍。"
+            mb.showwarning("桌宠没启动", err)
+            return
+        # 进程在：看它被什么藏起来了
+        st = self._pet.fetch_status()
+        why = []
+        if not self._pet_cfg.get("visible", True):
+            why.append("「显示桌宠」没勾（右键 → 桌宠 → 显示桌宠）")
+        if self._pet_cfg.get("meeting"):
+            why.append("会议模式生效中（右键 → 桌宠 → 会议模式 → 结束）")
+        if st and not st.get("winVisible"):
+            why.append("Electron 报告窗口未显示（meeting / visible=false）")
+        if st.get("mini") or self._pet_cfg.get("mini_mode"):
+            why.append("极简模式：桌宠贴在屏幕边缘，只露出一点")
+        if st and not st.get("renderedArt"):
+            why.append("渲染层没拿到素材（pet-electron/resources/assets 不完整）→ 重新解压 pet-electron.zip")
+        pos = st.get("pos") or []
+        if pos:
+            try:
+                sw = ctypes.windll.user32.GetSystemMetrics(0)
+                sh = ctypes.windll.user32.GetSystemMetrics(1)
+                sc = self._pet._scale()
+                if not (0 <= pos[0] * sc <= sw and 0 <= pos[1] * sc <= sh):
+                    why.append(f"窗口位置在屏幕外 {pos}（点下面「归位」）")
+            except Exception:
+                pass
+        if not why:
+            why.append("窗口应该在显示；如果还是看不到，点下面「归位」把它挪回屏幕中间")
+        detail = ""
+        if st:
+            detail = f"\n\n窗口可见={st.get('winVisible')} 位置={st.get('pos')} mini={st.get('mini')} 状态={st.get('state')}"
+        if mb.askyesno("桌宠诊断", "\n".join("· " + w for w in why) + detail + "\n\n要把桌宠恢复显示并归位到屏幕中间吗？"):
+            self._pet_recover()
+
+    def _pet_recover(self):
+        """恢复显示 + 退出极简/会议 + 归位到主屏中间。"""
+        self._v_pet_vis.set(True)
+        self._v_mini.set(False)
+        self._v_meeting.set(False)
+        self._meeting_until = 0.0
+        self._on_pet_menu()
+        # 清掉可能存坏的位置记忆，下次启动不要再回到屏幕外
+        try:
+            self._pet_cfg["pet_pos"] = None
+            st = load_settings()
+            pp = st.get("pet") if isinstance(st.get("pet"), dict) else {}
+            pp["pet_pos"] = None
+            st["pet"] = pp
+            save_settings(st)
+        except Exception:
+            pass
+        if self._pet is not None:
+            try:
+                sw = ctypes.windll.user32.GetSystemMetrics(0)
+                sh = ctypes.windll.user32.GetSystemMetrics(1)
+                sc = self._pet._scale() or 1.0
+                self._pet.test_cmd("move", int(sw / sc / 2 - 170), int(sh / sc / 2 - 120))
+            except Exception:
+                pass
 
     def _pet_error(self, msg: str):
         """桌宠起不来：弹提示（否则用户只看到「什么都没发生」）。"""
@@ -1765,7 +1824,13 @@ class QuoteWidget:
     def _on_pet_menu(self):
         """右键「桌宠」级联：模块开关 / 显示隐藏 / 气泡模式，写回 settings.json。"""
         cfg = self._pet_cfg
+        was_enabled = bool(cfg.get("enabled"))
         cfg["enabled"] = bool(self._v_pet.get())
+        if cfg["enabled"] and not was_enabled:
+            # 从关到开：强制显示 + 退出会议，免得旧设置把桌宠藏起来
+            self._v_pet_vis.set(True)
+            self._v_meeting.set(False)
+            self._meeting_until = 0.0
         cfg["visible"] = bool(self._v_pet_vis.get())
         cfg["bubble"] = self._v_bubble.get()
         cfg["bubble_auto_alert"] = bool(self._v_bubble_auto.get())
@@ -1990,6 +2055,9 @@ class QuoteWidget:
         if self._pet_cfg["enabled"] and not self._pet_ok():
             # 勾了但没起来（多半是缺 pet-electron 目录）→ 菜单里直接给提示
             pm.add_command(label="⚠ 桌宠没启动，点这里看原因", command=self._pet_diagnose)
+        elif self._pet_cfg["enabled"] and (not self._pet_cfg.get("visible", True)
+                                         or self._pet_cfg.get("meeting")):
+            pm.add_command(label="⚠ 桌宠被藏起来了，点这里诊断", command=self._pet_diagnose)
         pm.add_checkbutton(label="显示桌宠", variable=self._v_pet_vis, command=self._on_pet_menu)
         # 桌宠级联菜单：极简模式 → 休眠（免打扰） → 会议模式
         pm.add_checkbutton(label="极简模式", variable=self._v_mini, command=self._on_pet_menu)

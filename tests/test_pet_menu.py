@@ -84,6 +84,22 @@ def test_pet_menu_disabled():
     s.root.destroy()
 
 
+def test_pet_enable_forces_visible():
+    """重新勾上「桌宠模块」时，强制显示桌宠、退出会议（避免旧设置把桌宠藏起来）。"""
+    s = mk_stub()
+    s._pet_cfg["enabled"] = False
+    s._pet_cfg["visible"] = False
+    s._v_pet_vis.set(False)
+    s._v_meeting.set(True)
+    s._pet_start = lambda: None          # 不真拉进程
+    s._v_pet.set(True)
+    s._on_pet_menu()
+    assert s._pet_cfg["enabled"] is True
+    assert s._pet_cfg["visible"] is True
+    assert s._pet_cfg["meeting"] is False
+    s.root.destroy()
+
+
 def test_pet_menu_meeting_cascade():
     """桌宠菜单带会议模式级联：30 分钟 / 1 小时 / 2 小时；生效中显示剩余。"""
     s = mk_stub()

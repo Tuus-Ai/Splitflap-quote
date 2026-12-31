@@ -34,6 +34,7 @@ class PetClient:
         self._running = True
         self._drag_on = False                 # Electron 通知的拖拽状态（钉光标用）
         self.error = ""              # 启动失败原因（主程序据此提示用户）
+        self.last_status = {}        # 最近一次 status 回包（诊断用）
         self._spawn_electron()
         threading.Thread(target=self._recv_loop, daemon=True).start()
         threading.Thread(target=self._pin_loop, daemon=True).start()
@@ -132,6 +133,8 @@ class PetClient:
                     self.on_cfg_set(msg.get("key"), msg.get("value"))
                 elif k == "drag":
                     self._drag_on = bool(msg.get("on"))
+                elif k == "status":
+                    self.last_status = msg
                 continue
             if (self._running and self._proc is not None and self._proc.poll() is not None
                     and restarts < 3 and time.time() >= next_restart):
@@ -206,6 +209,17 @@ class PetClient:
     def set_cfg(self, cfg: dict):
         self.cfg.update(cfg)
         self._server.send({"t": "cfg", "cfg": dict(cfg)})
+
+    def fetch_status(self, timeout: float = 0.8) -> dict:
+        """问 Electron 要一次当前状态（窗口是否可见 / 位置 / 状态），诊断用。"""
+        self.last_status = {}
+        self.test_cmd("status")
+        t0 = time.time()
+        while time.time() - t0 < timeout:
+            if self.last_status:
+                return self.last_status
+            time.sleep(0.05)
+        return {}
 
     def test_cmd(self, c: str, x=None, y=None):
         m = {"t": "test", "c": c}
